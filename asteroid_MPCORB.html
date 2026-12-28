@@ -1,0 +1,1414 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>小行星軌道數據探究平台 - 惠文高中地科教學工具</title>
+    <script src="libs/plotly-2.35.2.min.js"></script>
+    <script src="libs/tailwindcss.js"></script>
+    <style>
+        body { background-color: #f8fafc; }
+        #loadingOverlay { display: none; background: rgba(0,0,0,0.8); }
+        .type-badge { padding: 2px 8px; border-radius: 99px; font-size: 0.75rem; font-weight: bold; color: white; display: inline-block; }
+        .subtype-badge { padding: 1px 7px; border-radius: 99px; font-size: 0.68rem; font-weight: 700; color: #334155; background: #e2e8f0; display: inline-block; margin: 4px 4px 0 0; }
+        #chart { cursor: crosshair; }
+        body.theme-dark { background-color: #020617; color: #e2e8f0; }
+        body.theme-dark header { background-color: #020617 !important; border-bottom: 1px solid #1f2937; }
+        body.theme-dark aside { background-color: #0b1220 !important; border-color: #1f2937 !important; color: #e2e8f0; }
+        body.theme-dark #chartSection { background-color: #05070c !important; }
+        body.theme-dark .bg-white { background-color: #0f172a !important; }
+        body.theme-dark .bg-slate-50 { background-color: #111827 !important; }
+        body.theme-dark .border, body.theme-dark .border-r, body.theme-dark .border-t, body.theme-dark .border-b,
+        body.theme-dark .border-slate-100, body.theme-dark .border-slate-200, body.theme-dark .border-slate-700 { border-color: #334155 !important; }
+        body.theme-dark .text-slate-900, body.theme-dark .text-slate-800, body.theme-dark .text-slate-700, body.theme-dark .text-slate-600 { color: #e2e8f0 !important; }
+        body.theme-dark .text-slate-500, body.theme-dark .text-slate-400 { color: #94a3b8 !important; }
+        body.theme-dark input, body.theme-dark select { background-color: #0f172a !important; color: #e2e8f0 !important; border-color: #334155 !important; }
+        body.theme-dark button.bg-slate-100 { background-color: #1e293b !important; color: #e2e8f0 !important; }
+        body.theme-dark #searchInfoCard { background-color: #0f172a !important; border-color: #334155 !important; }
+        body.theme-dark .subtype-badge { background: #1e293b; color: #cbd5e1; }
+        /* 主圖與軌道俯視圖並排；空間較窄時改為上下排列 */
+        #chartSection { display: flex; min-width: 0; min-height: 0; }
+        #chartSection.stacked { flex-direction: column; }
+        #chart { flex: 1 1 0; min-width: 0; min-height: 0; }
+        #orbitPlanePanel { flex: 0 0 var(--orbit-size, 45%); min-width: 0; min-height: 0; overflow: hidden; }
+        #orbitSplitter { flex: 0 0 8px; background: #cbd5e1; cursor: col-resize; touch-action: none; }
+        #orbitSplitter:hover { background: #60a5fa; }
+        #chartSection.stacked #orbitSplitter { cursor: row-resize; }
+        body.theme-dark #orbitSplitter { background: #334155; }
+        body.theme-dark #orbitPlanePanel { background-color: #0f172a !important; border-color: #334155 !important; color: #e2e8f0; }
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        #classFilterList { max-height: 300px; overflow-y: auto; }
+        .class-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 18px; font-size: 0.75rem; cursor: pointer; border-radius: 4px; }
+        .class-row:hover { background: rgba(148,163,184,0.2); }
+        .class-group { padding-left: 4px; margin-top: 4px; font-weight: 700; }
+        .class-dot { width: 10px; height: 10px; border-radius: 99px; flex: none; }
+        .class-name { flex: 1; min-width: 0; }
+        .class-count { font-size: 0.65rem; opacity: 0.7; white-space: nowrap; }
+        .search-match { display: block; width: 100%; text-align: left; font-size: 0.75rem; padding: 4px 8px; border-radius: 6px; background: #f1f5f9; color: #334155; }
+        .search-match:hover { background: #dbeafe; }
+        body.theme-dark .search-match { background: #1e293b; color: #e2e8f0; }
+        .highlight-important { background-color: #fff7cc !important; border: 2px solid #facc15 !important; border-radius: 10px; padding: 6px; }
+
+        /* ── 拖曳上傳遮罩 ── */
+        #dragOverlay {
+            display: none;
+            position: fixed; inset: 0; z-index: 60;
+            background: rgba(30, 64, 175, 0.82);
+            backdrop-filter: blur(6px);
+            flex-direction: column; align-items: center; justify-content: center;
+            color: white; pointer-events: none;
+        }
+        #dragOverlay.active { display: flex; }
+        #dragOverlay .drag-box {
+            border: 3px dashed rgba(255,255,255,0.75);
+            border-radius: 1.5rem; padding: 3rem 4.5rem; text-align: center;
+            animation: pulse-dash 1.2s ease-in-out infinite;
+        }
+        @keyframes pulse-dash {
+            0%,100% { border-color: rgba(255,255,255,0.6); box-shadow: 0 0 0 0 rgba(147,197,253,0); }
+            50%      { border-color: rgba(255,255,255,1);   box-shadow: 0 0 24px 6px rgba(147,197,253,0.35); }
+        }
+        body.drag-active #fileDropBtn { box-shadow: 0 0 0 3px rgba(96,165,250,0.7); }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+<!-- 拖曳上傳遮罩 -->
+<div id="dragOverlay">
+    <div class="drag-box">
+        <div style="font-size:4rem;line-height:1;margin-bottom:1rem;">☄️</div>
+        <p style="font-size:1.6rem;font-weight:900;margin-bottom:0.4rem;" data-i18n="drag_drop_title">放開以載入軌道檔</p>
+        <p style="font-size:0.9rem;opacity:0.8;" data-i18n="drag_drop_hint">支援 MPCORB.DAT / CometEls .txt 格式</p>
+    </div>
+</div>
+
+<div id="loadingOverlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center text-white">
+    <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-blue-500 mb-4"></div>
+    <p class="text-xl font-bold" data-i18n="loading_title">數據處理中...</p>
+    <p id="progressText" class="text-sm mt-2 font-mono" data-i18n="loading_progress">正在解析軌道參數...</p>
+</div>
+
+<header class="bg-slate-900 text-white p-4 shadow-xl flex justify-between items-center">
+    <div class="flex items-center gap-3">
+        <span class="text-2xl">☄️</span>
+        <h1 class="text-lg font-bold tracking-tight">
+            <span data-i18n="title">小行星軌道數據探究平台</span>
+            <span class="text-blue-400 font-normal text-sm ml-2" data-i18n="subtitle">小行星的軌道參數與分類</span>
+        </h1>
+    </div>
+    <div class="flex items-center gap-3">
+        <input type="file" id="fileInput" accept=".dat,.txt" class="hidden">
+        <button id="fileDropBtn" onclick="document.getElementById('fileInput').click()" class="bg-blue-600 hover:bg-blue-500 px-5 py-2 rounded-lg text-sm font-bold shadow-lg transition-all active:scale-95" data-i18n="load_file" data-i18n-title="load_file_tip" title="點擊選擇檔案，或將檔案拖曳至頁面任意位置">
+            載入軌道檔
+        </button>
+        <a href="https://www.minorplanetcenter.net/data" target="_blank" rel="noopener noreferrer" class="text-xs text-blue-300 hover:text-blue-200 underline underline-offset-2 whitespace-nowrap" data-i18n="download_dat">
+            下載 MPCORB.DAT
+        </a>
+        <div id="dataStatus" class="bg-slate-800 px-3 py-1 rounded border border-slate-700 text-xs text-slate-400" data-i18n="data_not_loaded">數據未載入</div>
+        <button id="langToggleBtn" onclick="switchLang()"
+            class="bg-slate-700 hover:bg-slate-600 px-3 py-1 rounded text-xs text-white transition-all active:scale-95">
+            🌐 EN
+        </button>
+    </div>
+</header><main class="flex-1 flex overflow-hidden">
+    <aside class="w-80 p-6 overflow-y-auto border-r bg-white shadow-inner flex flex-col gap-6">
+
+        <section class="order-1">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-slate-800" data-i18n="demo_title">示範資料</h3>
+                <div class="flex gap-1">
+                    <button onclick="loadDemo('asteroids')" class="text-xs bg-slate-100 px-3 py-1 rounded hover:bg-blue-100 transition-colors" data-i18n="demo_asteroids">小行星</button>
+                    <button onclick="loadDemo('comets')" class="text-xs bg-slate-100 px-3 py-1 rounded hover:bg-blue-100 transition-colors" data-i18n="demo_comets">彗星</button>
+                </div>
+            </div>
+            <p id="demoNote" class="hidden text-[11px] text-slate-500 mt-2 leading-relaxed"></p>
+        </section>
+
+        <section class="order-1">
+            <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <span data-i18n="search_title">搜尋與定位</span>
+            </h3>
+            <div class="relative">
+                <input type="text" id="searchInput" oninput="liveSearch()" placeholder="搜尋..." class="w-full border-2 border-slate-100 p-2.5 rounded-xl text-sm focus:border-blue-500 transition-all outline-none">
+            </div>
+            <div id="searchMatches" class="hidden mt-3 space-y-1"></div>
+            <div id="searchInfoCard" class="hidden mt-4 p-4 bg-blue-50 border border-blue-100 rounded-2xl shadow-sm"></div>
+        </section>
+
+        <details class="bg-slate-50 rounded-2xl border border-slate-100 order-4">
+            <summary class="cursor-pointer select-none p-4 font-bold text-slate-800" data-i18n="advanced_features">進階功能</summary>
+            <div class="px-4 pb-4 space-y-5">
+                <section>
+                    <h3 class="font-bold text-slate-800 mb-3 border-b pb-1" data-i18n="sci_tools">科學分析工具</h3>
+                    <div class="flex items-center justify-between mb-3">
+                        <label for="showZones" class="text-sm text-slate-600 font-medium" data-i18n="show_zones">顯示行星軌道關係線</label>
+                        <input type="checkbox" id="showZones" checked onchange="drawChart()" class="w-5 h-5 accent-blue-600">
+                    </div>
+                    <div class="flex items-center justify-between mb-3">
+                        <label for="showOrbitPlane" class="text-sm text-slate-600 font-medium" data-i18n="show_orbit_plane">顯示軌道俯視小畫面</label>
+                        <input type="checkbox" id="showOrbitPlane" onchange="drawChart()" class="w-5 h-5 accent-blue-600">
+                    </div>
+                    <div class="mt-4 border-t border-slate-200 pt-3">
+                        <h4 class="text-xs font-bold text-slate-700 mb-2 flex justify-between items-center">
+                            <span data-i18n="custom_resonance">✏️ 自訂動力學共振帶</span>
+                            <div class="flex items-center gap-1">
+                                <input type="checkbox" id="showCustomRes" onchange="drawChart()" class="w-3 h-3 accent-pink-500">
+                                <label for="showCustomRes" class="text-[10px] text-slate-500" data-i18n="show_label">顯示</label>
+                            </div>
+                        </h4>
+                        <div class="space-y-2 bg-white p-2 rounded border border-slate-200">
+                            <div class="flex items-center gap-2 text-xs">
+                                <span class="text-slate-500 font-medium w-12 text-right" data-i18n="target_planet">目標行星</span>
+                                <select id="resPlanet" class="border p-1 rounded bg-slate-50 flex-1 outline-none focus:border-pink-400" onchange="drawChart()">
+                                    <option value="0.723" data-i18n-opt="venus">金星 (0.7 au)</option>
+                                    <option value="1.000" data-i18n-opt="earth">地球 (1.0 au)</option>
+                                    <option value="1.524" data-i18n-opt="mars">火星 (1.5 au)</option>
+                                    <option value="5.203" selected data-i18n-opt="jupiter">木星 (5.2 au)</option>
+                                    <option value="9.537" data-i18n-opt="saturn">土星 (9.5 au)</option>
+                                    <option value="19.191" data-i18n-opt="uranus">天王星 (19.2 au)</option>
+                                    <option value="30.07" data-i18n-opt="neptune">海王星 (30.1 au)</option>
+                                </select>
+                            </div>
+                            <div class="flex items-center gap-2 text-xs">
+                                <span class="text-slate-500 font-medium w-12 text-right" data-i18n="orbit_count">公轉圈數</span>
+                                <input type="number" id="resAst" class="w-10 border p-1 rounded text-center outline-none focus:border-pink-400" value="3" min="1" oninput="drawChart()">
+                                <span class="text-slate-400 font-bold">:</span>
+                                <input type="number" id="resPlan" class="w-10 border p-1 rounded text-center outline-none focus:border-pink-400" value="1" min="1" oninput="drawChart()">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-4 border-t border-slate-200 pt-3">
+                        <h4 class="text-xs font-bold text-slate-700 mb-2" data-i18n="display_count">顯示筆數</h4>
+                        <div class="space-y-2 bg-white p-2 rounded border border-slate-200">
+                            <div class="flex items-center gap-2 text-xs">
+                                <span class="text-slate-500 font-medium w-16 text-right" data-i18n="display_limit">顯示上限</span>
+                                <input type="number" id="maxDisplayPoints" value="50000" min="1000" step="1000" oninput="syncMaxDisplayPoints('number'); drawChart()" class="w-28 border p-1 rounded text-right outline-none focus:border-blue-400">
+                                <span class="text-slate-400" data-i18n="records_unit">筆</span>
+                            </div>
+                            <input type="range" id="maxDisplayPointsRange" min="1000" max="200000" step="1000" value="50000" oninput="syncMaxDisplayPoints('range'); drawChart()" class="w-full">
+                        </div>
+                    </div>
+                </section>
+
+                <section class="space-y-3">
+                    <h3 class="font-bold text-slate-800 border-b pb-1" data-i18n="marker_color">標點顏色</h3>
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 space-y-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-1" data-i18n="bg_theme">底色主題</label>
+                            <select id="themeMode" onchange="drawChart()" class="w-full border-2 border-slate-100 p-2 rounded-lg bg-white text-sm">
+                                <option value="light" selected data-i18n-opt="theme_light">白底</option>
+                                <option value="dark" data-i18n-opt="theme_dark">黑底</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-1" data-i18n="color_mode">顏色模式</label>
+                            <select id="colorMode" onchange="updateColorControls(); drawChart()" class="w-full border-2 border-slate-100 p-2 rounded-lg bg-white text-sm">
+                                <option value="class" selected data-i18n-opt="color_class">依族群</option>
+                                <option value="param" data-i18n-opt="color_param">依參數色階</option>
+                                <option value="single" data-i18n-opt="color_single">單一顏色</option>
+                            </select>
+                        </div>
+                        <div id="singleColorControls">
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-1" data-i18n="single_color">單一顏色</label>
+                            <input type="color" id="singleMarkerColor" value="#1e3a8a" onchange="drawChart()" class="w-full h-9 border border-slate-200 rounded bg-white">
+                        </div>
+                        <div id="paramColorControls" class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-400 uppercase mb-1" data-i18n="color_param_label">著色參數</label>
+                                <select id="colorParam" class="highlight-important" onchange="resetColorRange(); drawChart()">
+                                    <option value="a" selected data-i18n-opt="param_a">半長軸 a (au)</option>
+                                    <option value="e" data-i18n-opt="param_e">偏心率 e</option>
+                                    <option value="i" data-i18n-opt="param_i">軌道傾角 i (deg)</option>
+                                    <option value="H" data-i18n-opt="param_H">絕對星等 H</option>
+                                    <option value="q" data-i18n-opt="param_q">近日距 q (au)</option>
+                                    <option value="Q" data-i18n-opt="param_Q">遠日距 Q (au)</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[10px] font-bold text-slate-400 block mb-1" data-i18n="color_range">色階範圍</label>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <input type="number" id="colorMin" onchange="drawChart()" step="any" class="border p-1.5 rounded bg-white text-sm" placeholder="最小">
+                                    <input type="number" id="colorMax" onchange="drawChart()" step="any" class="border p-1.5 rounded bg-white text-sm" placeholder="最大">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="border-t border-slate-100 pt-3">
+                            <label class="block text-xs font-bold text-slate-400 uppercase mb-2" data-i18n="marker_size">標點大小（圖表資料點）</label>
+                            <div class="flex items-center gap-3">
+                                <input type="range" id="chartPointSizeSlider" min="1" max="10" value="3" step="1" oninput="onChartPointSizeChange(this.value)" class="flex-1 accent-blue-600">
+                                <span id="chartPointSizeValue" class="text-sm font-bold text-slate-700 w-5 text-center">3</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </details>
+
+        <section id="classFilterSection" class="hidden order-2">
+            <div class="flex justify-between items-center mb-2">
+                <h3 class="font-bold text-slate-800" data-i18n="class_filter">族群篩選</h3>
+                <div class="flex gap-1">
+                    <button onclick="setAllClasses(true)" class="text-[10px] bg-slate-100 px-2 py-1 rounded hover:bg-blue-100 transition-colors" data-i18n="select_all">全選</button>
+                    <button onclick="setAllClasses(false)" class="text-[10px] bg-slate-100 px-2 py-1 rounded hover:bg-blue-100 transition-colors" data-i18n="select_none">全不選</button>
+                </div>
+            </div>
+            <div id="classFilterList" class="border border-slate-200 rounded-xl p-2"></div>
+            <p id="sampleNote" class="hidden text-[11px] text-slate-500 mt-2 leading-relaxed" data-i18n="sample_note"></p>
+            <p class="text-[11px] text-slate-500 mt-2 leading-relaxed" data-i18n="class_note"></p>
+        </section>
+
+        <section class="space-y-4 order-2">
+            <h3 class="font-bold text-slate-800 border-b pb-1" data-i18n="axis_title">坐標物理量</h3>
+            <div class="grid grid-cols-1 gap-3">
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">X <span data-i18n="axis_label">軸</span></label>
+                    <select id="xAxis" class="highlight-important" onchange="handleAxisChange('x')">
+                        <option value="a" selected data-i18n-opt="param_a">半長軸 a (au)</option>
+                        <option value="e" data-i18n-opt="param_e">偏心率 e</option>
+                        <option value="i" data-i18n-opt="param_i">軌道傾角 i (deg)</option>
+                        <option value="H" data-i18n-opt="param_H">絕對星等 H</option>
+                        <option value="q" data-i18n-opt="param_q">近日距 q (au)</option>
+                        <option value="Q" data-i18n-opt="param_Q">遠日距 Q (au)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-400 uppercase mb-1">Y <span data-i18n="axis_label">軸</span></label>
+                    <select id="yAxis" class="highlight-important" onchange="handleAxisChange('y')">
+                        <option value="a" data-i18n-opt="param_a">半長軸 a (au)</option>
+                        <option value="e" selected data-i18n-opt="param_e">偏心率 e</option>
+                        <option value="i" data-i18n-opt="param_i">軌道傾角 i (deg)</option>
+                        <option value="H" data-i18n-opt="param_H">絕對星等 H</option>
+                        <option value="q" data-i18n-opt="param_q">近日距 q (au)</option>
+                        <option value="Q" data-i18n-opt="param_Q">遠日距 Q (au)</option>
+                    </select>
+                </div>
+            </div>
+        </section>
+
+        <section class="order-3">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="font-bold text-slate-800" data-i18n="range_control">數值範圍控制</h3>
+                <div class="flex gap-1">
+                    <button onclick="setView('inner')" class="text-[10px] bg-slate-100 px-2 py-1 rounded hover:bg-blue-100 transition-colors" data-i18n="inner_solar">內太陽系</button>
+                    <button onclick="setView('outer')" class="text-[10px] bg-slate-100 px-2 py-1 rounded hover:bg-blue-100 transition-colors" data-i18n="outer_solar">外太陽系</button>
+                </div>
+            </div>
+            <div class="space-y-3">
+                <div class="bg-slate-50 p-2 rounded-xl">
+                    <label class="text-[10px] font-bold text-slate-400 block mb-1" data-i18n="x_range">X 軸範圍 (水平)</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="number" id="xMin" onchange="updateChartRange()" step="any" class="border p-1.5 rounded bg-white text-sm" placeholder="最小">
+                        <input type="number" id="xMax" onchange="updateChartRange()" step="any" class="border p-1.5 rounded bg-white text-sm" placeholder="最大">
+                    </div>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-xl">
+                    <label class="text-[10px] font-bold text-slate-400 block mb-1" data-i18n="y_range">Y 軸範圍 (垂直)</label>
+                    <div class="grid grid-cols-2 gap-2">
+                        <input type="number" id="yMin" onchange="updateChartRange()" step="any" class="border p-1.5 rounded bg-white text-sm" placeholder="最小">
+                        <input type="number" id="yMax" onchange="updateChartRange()" step="any" class="border p-1.5 rounded bg-white text-sm" placeholder="最大">
+                    </div>
+                </div>
+                <p class="text-[10px] text-slate-400 italic" data-i18n="zoom_tip">💡 提示：可直接在圖表上捲動縮放或拖曳軸線。</p>
+            </div>
+        </section>
+
+        <section class="order-5 text-[11px] text-slate-500 leading-relaxed border-t border-slate-200 pt-3" data-i18n="footer_credit">
+            臺中市立惠文高中地球科學吳秉勳教師製作
+        </section>
+    </aside>
+
+    <section id="chartSection" class="flex-1 relative bg-white">
+        <div id="chart"></div>
+        <div id="orbitSplitter" class="hidden"></div>
+        <div id="orbitPlanePanel" class="hidden bg-white">
+            <div class="h-10 px-3 flex items-center justify-between border-b border-slate-200">
+                <div>
+                    <div class="text-sm font-bold text-slate-800" data-i18n="orbit_plane_title">軌道俯視圖（投影到黃道面）</div>
+                    <div id="orbitPlaneSubtitle" class="text-[10px] text-slate-500 leading-none" data-i18n="orbit_plane_hint">請先搜尋或點選一顆天體</div>
+                </div>
+                <button onclick="hideOrbitPlanePanel()" class="bg-slate-100 hover:bg-slate-200 text-slate-600 rounded px-2 py-1 text-xs" data-i18n="close_btn">關閉</button>
+            </div>
+            <div id="orbitPlaneChart" class="w-full" style="height: calc(100% - 40px);"></div>
+        </div>
+    </section>
+</main>
+
+<script>
+// ── 國際化 (i18n) 系統 ──
+// 依瀏覽器的首選語言決定介面：中文（zh-*）用中文，其他用英文
+function detectLang(languages = navigator.languages) {
+    const preferred = (languages && languages[0]) || navigator.language || '';
+    return /^zh\b/i.test(preferred) ? 'zh' : 'en';
+}
+window.currentLang = detectLang();
+
+const I18N = {
+    zh: {
+        title: "小行星軌道數據探究平台",
+        subtitle: "小行星的軌道參數與分類",
+        page_title: "小行星軌道數據探究平台 - 惠文高中地科教學工具",
+        load_file: "載入軌道檔",
+        load_file_tip: "點擊選擇檔案，或將檔案拖曳至頁面任意位置",
+        download_dat: "下載 MPCORB.DAT",
+        data_not_loaded: "數據未載入",
+        lang_btn: "🌐 EN",
+        loading_title: "數據處理中...",
+        loading_progress: "正在解析軌道參數...",
+        search_title: "搜尋與定位",
+        search_placeholder: "搜尋...",
+        advanced_features: "進階功能",
+        sci_tools: "科學分析工具",
+        show_zones: "顯示行星軌道關係線",
+        show_orbit_plane: "顯示軌道俯視小畫面",
+        custom_resonance: "✏️ 自訂動力學共振帶",
+        show_label: "顯示",
+        target_planet: "目標行星",
+        orbit_count: "公轉圈數",
+        display_count: "顯示筆數",
+        display_limit: "顯示上限",
+        records_unit: "筆",
+        marker_color: "標點顏色",
+        bg_theme: "底色主題",
+        theme_light: "白底",
+        theme_dark: "黑底",
+        color_mode: "顏色模式",
+        color_class: "依族群",
+        color_param: "依參數色階",
+        class_filter: "族群篩選",
+        select_all: "全選",
+        select_none: "全不選",
+        group_nea: "近地小行星",
+        group_belt: "主帶與鄰近區域",
+        group_family: "主帶的族",
+        group_jupiter: "木星共振族群",
+        group_outer: "外太陽系",
+        group_other: "其他",
+        group_comet: "彗星",
+        sample_note: "天體太多時只畫出一部分：稀少族群優先畫出，數量多的族群抽樣。數字為「畫出／總數」，點的疏密不代表各族群的真實比例。",
+        class_note: "分類依目前軌道的 a、e、i 範圍粗略判斷。正式的小行星族要用固有軌道根數分析，所以這裡會混入一些背景小行星。",
+        family_note: "依軌道範圍粗略判斷，不一定真的是此族成員。",
+        position_date: "位置日期",
+        color_single: "單一顏色",
+        single_color: "單一顏色",
+        color_param_label: "著色參數",
+        color_range: "色階範圍",
+        marker_size: "標點大小（圖表資料點）",
+        axis_title: "坐標物理量",
+        axis_label: "軸",
+        param_a: "半長軸 a (au)",
+        param_e: "偏心率 e",
+        param_i: "軌道傾角 i (deg)",
+        param_H: "絕對星等 H",
+        param_q: "近日距 q (au)",
+        param_Q: "遠日距 Q (au)",
+        range_control: "數值範圍控制",
+        inner_solar: "內太陽系",
+        outer_solar: "外太陽系",
+        x_range: "X 軸範圍 (水平)",
+        y_range: "Y 軸範圍 (垂直)",
+        range_min: "最小",
+        range_max: "最大",
+        zoom_tip: "💡 提示：可直接在圖表上捲動縮放或拖曳軸線。標籤太擠時會先隱藏一部分，放大後就會出現。",
+        venus: "金星 (0.7 au)",
+        earth: "地球 (1.0 au)",
+        mars: "火星 (1.5 au)",
+        jupiter: "木星 (5.2 au)",
+        saturn: "土星 (9.5 au)",
+        uranus: "天王星 (19.2 au)",
+        neptune: "海王星 (30.1 au)",
+        footer_credit: "臺中市立惠文高中地球科學吳秉勳教師製作",
+        orbit_plane_title: "軌道俯視圖（投影到黃道面）",
+        orbit_plane_hint: "請先搜尋或點選一顆天體",
+        close_btn: "關閉",
+        main_class: "主分類",
+        sub_class: "次分類",
+        chart_title: "軌道數據分佈圖",
+        body_pos: "天體位置",
+        sun_label: "太陽",
+        perihelion: "近日點",
+        elliptical: "橢圓軌道",
+        hyperbolic: "雙曲線 / 拋物線軌道",
+        search_hint: "請先搜尋或點選一顆天體",
+        loaded_status: "{n} 顆已載入 / 顯示 {m} 顆",
+        demo_title: "示範資料",
+        demo_asteroids: "小行星",
+        demo_comets: "彗星",
+        demo_note_asteroids: "目前是示範資料：從 MPC {t} 顆小行星中挑出 {n} 顆（{d} 的資料），主帶抽樣、稀少族群優先保留。要看完整資料，請載入 MPCORB.DAT。",
+        demo_note_comets: "目前是示範資料：MPC 彗星軌道檔 CometEls.txt 的 {n} 顆彗星（{d} 的資料）。",
+        demo_missing: "找不到示範資料，請確認 data 資料夾和網頁放在一起",
+        search_none: "找不到「{q}」，請確認名稱或編號",
+        search_no_data: "找不到「{q}」。尚未載入軌道檔，目前只能搜尋行星",
+        search_found: "找到 {n} 筆，點選可切換：",
+        search_many: "找到 {n} 筆，列出最符合的 {m} 筆：",
+        open_orbit: "無（開放軌道）",
+        loading_percent: "已讀取 {p}%，解析 {n} 筆",
+        loading_draw: "正在繪製圖表...",
+        load_error: "讀取檔案時發生錯誤",
+        parse_fail: "解析失敗：檔案格式不支援",
+        hover_class: "主分類",
+        drag_drop_title: "放開以載入軌道檔",
+        drag_drop_hint: "支援 MPCORB.DAT / CometEls .txt 格式",
+    },
+    en: {
+        title: "Asteroid Orbit Explorer",
+        subtitle: "Orbital parameters and classification of asteroids",
+        page_title: "Asteroid Orbit Explorer - Huiwen High School Earth Science Tool",
+        load_file: "Load Orbit File",
+        load_file_tip: "Click to choose a file, or drag one anywhere onto the page",
+        download_dat: "Download MPCORB.DAT",
+        data_not_loaded: "No data loaded",
+        lang_btn: "🌐 中文",
+        loading_title: "Processing data...",
+        loading_progress: "Parsing orbital parameters...",
+        search_title: "Search & Locate",
+        search_placeholder: "Search...",
+        advanced_features: "Advanced Features",
+        sci_tools: "Scientific Analysis Tools",
+        show_zones: "Show planetary orbit relation lines",
+        show_orbit_plane: "Show orbit top view",
+        custom_resonance: "✏️ Custom Dynamical Resonance Band",
+        show_label: "Show",
+        target_planet: "Target Planet",
+        orbit_count: "Orbit Ratio",
+        display_count: "Display Count",
+        display_limit: "Display Limit",
+        records_unit: "records",
+        marker_color: "Marker Color",
+        bg_theme: "Background Theme",
+        theme_light: "Light",
+        theme_dark: "Dark",
+        color_mode: "Color Mode",
+        color_class: "By Class",
+        color_param: "Parameter Color Scale",
+        class_filter: "Class Filter",
+        select_all: "All",
+        select_none: "None",
+        group_nea: "Near-Earth asteroids",
+        group_belt: "Main belt and nearby",
+        group_family: "Main belt families",
+        group_jupiter: "Jupiter resonant groups",
+        group_outer: "Outer Solar System",
+        group_other: "Other",
+        group_comet: "Comets",
+        sample_note: "With too many bodies only some are drawn: rare classes come first and large ones are sampled. Numbers show drawn / total, so point density does not reflect the true ratio between classes.",
+        class_note: "Classes are rough estimates from current a, e, i ranges. Real asteroid families are identified from proper orbital elements, so some background asteroids are mixed in.",
+        family_note: "Rough estimate from orbit ranges; it may not be a true family member.",
+        position_date: "positions on",
+        color_single: "Single Color",
+        single_color: "Single Color",
+        color_param_label: "Color Parameter",
+        color_range: "Color Scale Range",
+        marker_size: "Marker Size (chart data points)",
+        axis_title: "Axis Physical Quantities",
+        axis_label: "Axis",
+        param_a: "Semi-major Axis a (au)",
+        param_e: "Eccentricity e",
+        param_i: "Inclination i (deg)",
+        param_H: "Absolute Magnitude H",
+        param_q: "Perihelion q (au)",
+        param_Q: "Aphelion Q (au)",
+        range_control: "Value Range Control",
+        inner_solar: "Inner Solar System",
+        outer_solar: "Outer Solar System",
+        x_range: "X-axis Range (horizontal)",
+        y_range: "Y-axis Range (vertical)",
+        range_min: "Min",
+        range_max: "Max",
+        zoom_tip: "💡 Tip: Scroll to zoom or drag the axes directly on the chart. Crowded labels are hidden until you zoom in.",
+        venus: "Venus (0.7 au)",
+        earth: "Earth (1.0 au)",
+        mars: "Mars (1.5 au)",
+        jupiter: "Jupiter (5.2 au)",
+        saturn: "Saturn (9.5 au)",
+        uranus: "Uranus (19.2 au)",
+        neptune: "Neptune (30.1 au)",
+        footer_credit: "Created by Teacher Bing-Syun Wu, Earth Science, Huiwen High School, Taichung City",
+        orbit_plane_title: "Orbit Top View (projected onto the ecliptic)",
+        orbit_plane_hint: "Search or click a body first",
+        close_btn: "Close",
+        main_class: "Primary Class",
+        sub_class: "Sub-class",
+        chart_title: "Orbital Data Distribution",
+        body_pos: "Body Position",
+        sun_label: "Sun",
+        perihelion: "Perihelion",
+        elliptical: "Elliptical Orbit",
+        hyperbolic: "Hyperbolic / Parabolic Orbit",
+        search_hint: "Search or click a body first",
+        loaded_status: "{n} loaded / showing {m}",
+        demo_title: "Demo Data",
+        demo_asteroids: "Asteroids",
+        demo_comets: "Comets",
+        demo_note_asteroids: "Demo data: {n} of the {t} asteroids in the MPC catalog (as of {d}). The main belt is sampled and rare classes are kept first. Load MPCORB.DAT for the full data.",
+        demo_note_comets: "Demo data: {n} comets from the MPC file CometEls.txt (as of {d}).",
+        demo_missing: "Demo data not found. Keep the data folder next to this page",
+        search_none: "No match for \"{q}\". Check the name or number",
+        search_no_data: "No match for \"{q}\". Load an orbit file first; only planets are searchable now",
+        search_found: "{n} matches, click to switch:",
+        search_many: "{n} matches, showing the best {m}:",
+        open_orbit: "none (open orbit)",
+        loading_percent: "Read {p}%, parsed {n} records",
+        loading_draw: "Drawing chart...",
+        load_error: "Error while reading the file",
+        parse_fail: "Parse failed: unsupported format",
+        hover_class: "Class",
+        drag_drop_title: "Drop to Load Orbit File",
+        drag_drop_hint: "Supports MPCORB.DAT / CometEls .txt format",
+    }
+};
+
+function T(key) { return (I18N[window.currentLang] || I18N.zh)[key] || key; }
+
+function switchLang() {
+    window.currentLang = (window.currentLang === 'zh') ? 'en' : 'zh';
+    applyI18n(window.currentLang);
+    buildClassFilter();
+    updateDemoNote();
+    drawChart();
+    renderSearchMatches(searchMatchState);
+    if (searchResult) updateSearchCard(searchResult);
+}
+
+function applyI18n(lang) {
+    const t = I18N[lang];
+    document.title = t.page_title;
+    document.documentElement.lang = (lang === 'zh') ? 'zh-TW' : 'en';
+
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.dataset.i18n;
+        if (t[key] !== undefined) el.textContent = t[key];
+    });
+
+    document.querySelectorAll('[data-i18n-opt]').forEach(opt => {
+        const key = opt.dataset.i18nOpt;
+        if (t[key] !== undefined) opt.textContent = t[key];
+    });
+
+    document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t[el.dataset.i18nTitle]; });
+
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) searchInput.placeholder = t.search_placeholder;
+
+    ['colorMin','colorMax','xMin','xMax','yMin','yMax'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.placeholder = id.endsWith('Min') ? t.range_min : t.range_max;
+    });
+
+    const btn = document.getElementById('langToggleBtn');
+    if (btn) btn.textContent = t.lang_btn;
+
+    if (!asteroidData) {
+        document.getElementById('dataStatus').textContent = t.data_not_loaded;
+    }
+    if (!searchResult) {
+        const sub = document.getElementById('orbitPlaneSubtitle');
+        if (sub) sub.textContent = t.orbit_plane_hint;
+    }
+}
+</script>
+
+<script>
+const SEARCH_STYLE = { starSize: 24, fontSize: 18, starColor: '#ef4444' };
+window.currentPointSize = 3;
+let asteroidData = null;
+let searchResult = null;
+let orbitPlaneViewState = null;
+let orbitPlaneResizeObserver = null;
+let searchTimeout = null;
+let searchMatchState = null;
+let isLoadingFile = false;
+
+const config = {
+    responsive: true, displaylogo: false, scrollZoom: true,
+    modeBarButtonsToRemove: ['lasso2d', 'select2d'], displayModeBar: true
+};
+
+const MAJOR_PLANETS = [
+    { id: "Mercury", name: "水星", nameEn: "Mercury", a: 0.387, e: 0.205, i: 7.0,   H: -0.42, q: 0.307,  Q: 0.466,  type: "行星 (Planet)" },
+    { id: "Venus",   name: "金星", nameEn: "Venus",   a: 0.723, e: 0.007, i: 3.39,  H: -4.4,  q: 0.718,  Q: 0.728,  type: "行星 (Planet)" },
+    { id: "Earth",   name: "地球", nameEn: "Earth",   a: 1.000, e: 0.017, i: 0.0,   H: -4.86, q: 0.983,  Q: 1.017,  type: "行星 (Planet)" },
+    { id: "Mars",    name: "火星", nameEn: "Mars",    a: 1.524, e: 0.093, i: 1.85,  H: -1.5,  q: 1.381,  Q: 1.666,  type: "行星 (Planet)" },
+    { id: "Jupiter", name: "木星", nameEn: "Jupiter", a: 5.203, e: 0.048, i: 1.3,   H: -9.4,  q: 4.95,   Q: 5.45,   type: "行星 (Planet)" },
+    { id: "Saturn",  name: "土星", nameEn: "Saturn",  a: 9.537, e: 0.054, i: 2.49,  H: -8.88, q: 9.02,   Q: 10.05,  type: "行星 (Planet)" },
+    { id: "Uranus",  name: "天王星", nameEn: "Uranus",  a: 19.191, e: 0.047, i: 0.77, H: -7.19, q: 18.28, Q: 20.10, type: "行星 (Planet)" },
+    { id: "Neptune", name: "海王星", nameEn: "Neptune", a: 30.07, e: 0.009, i: 1.77, H: -6.87, q: 29.81, Q: 30.33, type: "行星 (Planet)" },
+    { id: "Pluto",   name: "冥王星", nameEn: "Pluto",   a: 39.48, e: 0.244, i: 17.16, H: -0.7, q: 29.66, Q: 49.31, type: "矮行星 (Dwarf Planet)" }
+];
+
+// 行星平均軌道根數（JPL 近似值，J2000.0）：L0 平黃經、Ld 每世紀變化、varpi 近日點黃經、node 升交點黃經（度）
+const PLANET_ELEMENTS = {
+    Mercury:{L0:252.2503235,Ld:149472.67411175,varpi:77.45779628,node:48.33076593},
+    Venus:{L0:181.9790995,Ld:58517.81538729,varpi:131.60246718,node:76.67984255},
+    Earth:{L0:100.46457166,Ld:35999.37244981,varpi:102.93768193,node:0},
+    Mars:{L0:-4.55343205,Ld:19140.30268499,varpi:-23.94362959,node:49.55953891},
+    Jupiter:{L0:34.39644051,Ld:3034.74612775,varpi:14.72847983,node:100.47390909},
+    Saturn:{L0:49.95424423,Ld:1222.49362201,varpi:92.59887831,node:113.66242448},
+    Uranus:{L0:313.23810451,Ld:428.48202785,varpi:170.9542763,node:74.01692503},
+    Neptune:{L0:-55.12002969,Ld:218.45945325,varpi:44.96476227,node:131.78422574},
+    Pluto:{L0:238.92903833,Ld:145.20780515,varpi:224.06891629,node:110.30393684}
+};
+MAJOR_PLANETS.forEach(p=>{const k=PLANET_ELEMENTS[p.id];Object.assign(p,k,{peri:k.varpi-k.node});});
+
+const AXIS_DEFAULTS = { a:{min:0,max:6}, e:{min:0,max:1}, i:{min:0,max:50}, H:{min:0,max:25}, q:{min:0,max:6}, Q:{min:0,max:10} };
+const POS = { id:[0,7], H:[8,13], M:[26,35], peri:[37,46], node:[48,57], i:[59,68], e:[70,79], a:[92,103], name:[166,194] };
+const ORBIT_AXIS_LABEL = { a:'a', q:'q', Q:'Q', i:'i' };
+
+const GUIDE_LINES = [
+    { value:1.90,  label:"木星9:2 / Hungaria",       labelEn:"Jupiter 9:2 / Hungaria",       color:"#0ea5e9", dash:"longdash", width:2 },
+    { value:2.06,  label:"木星4:1 / 柯克伍德空隙",   labelEn:"Jupiter 4:1 / Kirkwood Gap",   color:"#ef4444", dash:"dash",     width:1.5 },
+    { value:2.50,  label:"木星3:1 / 柯克伍德空隙",   labelEn:"Jupiter 3:1 / Kirkwood Gap",   color:"#ef4444", dash:"dash",     width:1.5 },
+    { value:2.82,  label:"木星5:2 / 柯克伍德空隙",   labelEn:"Jupiter 5:2 / Kirkwood Gap",   color:"#ef4444", dash:"dash",     width:1.5 },
+    { value:2.95,  label:"木星7:3 / 柯克伍德空隙",   labelEn:"Jupiter 7:3 / Kirkwood Gap",   color:"#f97316", dash:"dash",     width:1.5 },
+    { value:3.27,  label:"木星2:1 / 柯克伍德空隙",   labelEn:"Jupiter 2:1 / Kirkwood Gap",   color:"#ef4444", dash:"dash",     width:1.5 },
+    { value:3.97,  label:"木星3:2 / Hilda",           labelEn:"Jupiter 3:2 / Hilda",           color:"#0ea5e9", dash:"longdash", width:2 },
+    { value:5.20,  label:"木星1:1 / Trojan",          labelEn:"Jupiter 1:1 / Trojan",          color:"#0ea5e9", dash:"longdash", width:2 },
+    { value:39.45, label:"海王星2:3 / Plutino",       labelEn:"Neptune 2:3 / Plutino",         color:"#0ea5e9", dash:"longdash", width:2 },
+];
+
+// 冥族小天體：與海王星 2:3 共振，a 約 39.4 au（以密切軌道的 a 近似判斷）
+const isPlutinoOrbit = o => o.a>=39.0 && o.a<=39.9 && o.q>=5.2;
+
+// 特洛伊：a 接近木星、e ≤ 0.3，且與木星的平黃經差 dJ 落在 L4／L5 附近（20°～120°）
+const isTrojanOrbit = o => o.a>=4.9 && o.a<=5.5 && o.e<=0.3 && Math.abs(o.dJ)>=20 && Math.abs(o.dJ)<=120;
+
+const GROUP_RULES = [
+    { label:"阿波希利型 (Atira)",   labelEn:"Atira",                  color:"#c026d3", group:"nea", desc:"完全在地球軌道內側",                              descEn:"Entirely within Earth's orbit",                                      priority:100, test:o=>o.a<1&&o.Q<0.983 },
+    { label:"阿登型 (Aten)",        labelEn:"Aten",                   color:"#3b82f6", group:"nea", desc:"越地近地小行星，半長軸小於 1 au",                  descEn:"Earth-crossing NEA with semi-major axis < 1 au",                     priority:99,  test:o=>o.a<1&&o.Q>=0.983 },
+    { label:"阿波羅型 (Apollo)",    labelEn:"Apollo",                 color:"#ef4444", group:"nea", desc:"越地近地小行星，半長軸大於或等於 1 au",            descEn:"Earth-crossing NEA with semi-major axis ≥ 1 au",                     priority:98,  test:o=>o.a>=1&&o.q<=1.017 },
+    { label:"阿莫爾型 (Amor)",      labelEn:"Amor",                   color:"#f59e0b", group:"nea", desc:"接近地球但不穿越地球軌道",                          descEn:"Near-Earth asteroid approaching but not crossing Earth's orbit",      priority:97,  test:o=>o.q>1.017&&o.q<=1.3 },
+    { label:"火星穿越小行星",       labelEn:"Mars-crosser",           color:"#a16207", group:"belt", desc:"近日距落入火星軌道附近",                            descEn:"Perihelion within Mars' orbital zone",                               priority:83,  test:o=>o.q>1.3&&o.q<1.666&&o.a<3.2 },
+    { label:"匈牙利族 (Hungaria)",  labelEn:"Hungaria",               color:"#f43f5e", group:"family", family:true, desc:"主帶內緣的高傾角族群",                              descEn:"High-inclination group at the inner edge of the main belt",          priority:90,  test:o=>o.a>=1.78&&o.a<=2.0&&o.e<=0.18&&o.i>=16&&o.i<=34 },
+    { label:"福后星族 (Phocaea)",   labelEn:"Phocaea",                color:"#d946ef", group:"family", family:true, desc:"主帶內側高傾角族群",                                descEn:"High-inclination inner main belt group",                             priority:88,  test:o=>o.a>=2.25&&o.a<=2.5&&o.e>=0.05&&o.e<=0.35&&o.i>=18&&o.i<=32 },
+    { label:"帕拉斯族 (Pallas)",    labelEn:"Pallas",                 color:"#6366f1", group:"family", family:true, desc:"主帶中側的極高傾角族群",                            descEn:"Very high-inclination middle main belt group",                       priority:89,  test:o=>o.a>=2.5&&o.a<=2.82&&o.i>=25&&o.i<=36 },
+    { label:"漢莎族 (Hansa)",       labelEn:"Hansa",                  color:"#8b5cf6", group:"family", family:true, desc:"a 約 2.6 au、i 約 20° 以上的帕拉斯區域高傾角族群", descEn:"High-inclination Pallas-region group around a~2.6 au, i>18°",       priority:91,  test:o=>o.a>=2.55&&o.a<=2.72&&o.i>=18&&o.i<=26 },
+    { label:"花神星族 (Flora)",     labelEn:"Flora",                  color:"#22c55e", group:"family", family:true, desc:"主帶內側常見低傾角族群",                            descEn:"Common low-inclination inner main belt family",                      priority:72,  test:o=>o.a>=2.15&&o.a<=2.35&&o.i<=8&&o.e<=0.2 },
+    { label:"灶神星族 (Vesta)",     labelEn:"Vesta",                  color:"#2563eb", group:"family", family:true, desc:"灶神星附近的主帶內側族群",                          descEn:"Inner main belt family near Vesta",                                  priority:73,  test:o=>o.a>=2.26&&o.a<=2.48&&o.i>=5&&o.i<=8.5&&o.e<=0.16 },
+    { label:"妮莎族 (Nysa)",        labelEn:"Nysa",                   color:"#f97316", group:"family", family:true, desc:"主帶內側低傾角族群",                                descEn:"Low-inclination inner main belt family",                             priority:71,  test:o=>o.a>=2.38&&o.a<=2.50&&o.i<=5&&o.e<=0.25 },
+    { label:"瑪麗亞族 (Maria)",     labelEn:"Maria",                  color:"#ca8a04", group:"family", family:true, desc:"主帶中側中等傾角族群",                              descEn:"Medium-inclination middle main belt family",                         priority:68,  test:o=>o.a>=2.50&&o.a<=2.70&&o.i>=12&&o.i<=17 },
+    { label:"鴉女星族 (Koronis)",   labelEn:"Koronis",                color:"#e11d48", group:"family", family:true, desc:"主帶外側低傾角岩石族群",                            descEn:"Low-inclination rocky outer main belt family",                       priority:74,  test:o=>o.a>=2.83&&o.a<=2.91&&o.i<=3.5 },
+    { label:"曙神星族 (Eos)",       labelEn:"Eos",                    color:"#16a34a", group:"family", family:true, desc:"主帶外側重要大族群",                                descEn:"Major outer main belt family",                                       priority:75,  test:o=>o.a>=2.95&&o.a<=3.05&&o.i>=8&&o.i<=12 },
+    { label:"司理星族 (Themis)",    labelEn:"Themis",                 color:"#06b6d4", group:"family", family:true, desc:"含水冰的主帶外側族群",                              descEn:"Water-ice-bearing outer main belt family",                           priority:76,  test:o=>o.a>=3.08&&o.a<=3.24&&o.i<=3 },
+    { label:"基貝利群 / Cybele group", labelEn:"Cybele group",        color:"#b45309", group:"belt", desc:"2:1 木星共振外側、Hilda 群內側的外主帶動力學群",    descEn:"Outer main belt dynamical group between Jupiter 2:1 resonance and Hilda group", priority:82, test:o=>o.a>=3.27&&o.a<=3.70&&o.e<0.30&&o.i<30 },
+    { label:"希爾達群 (Hilda)",     labelEn:"Hilda",                  color:"#0ea5e9", group:"jupiter", desc:"與木星 3:2 平均運動共振",                           descEn:"In 3:2 mean-motion resonance with Jupiter",                          priority:80,  test:o=>o.a>=3.70&&o.a<=4.20 },
+    { label:"木星特洛伊 L4（希臘營）", labelEn:"Jupiter Trojans L4 (Greek camp)", color:"#7c3aed", desc:"與木星共軌，位置在木星前方約 60°（依目前位置判斷）", descEn:"Co-orbital with Jupiter, about 60° ahead (judged from current position)", priority:81, group:"jupiter", test:o=>isTrojanOrbit(o)&&o.dJ>0 },
+    { label:"木星特洛伊 L5（特洛伊營）", labelEn:"Jupiter Trojans L5 (Trojan camp)", color:"#ea580c", desc:"與木星共軌，位置在木星後方約 60°（依目前位置判斷）", descEn:"Co-orbital with Jupiter, about 60° behind (judged from current position)", priority:84, group:"jupiter", test:o=>isTrojanOrbit(o)&&o.dJ<0 },
+    { label:"半人馬群 (Centaur)",   labelEn:"Centaur",                color:"#d97706", group:"outer", desc:"木星與海王星之間的不穩定小天體",                    descEn:"Unstable small bodies between Jupiter and Neptune",                  priority:60,  test:o=>o.a>5.5&&o.a<30.1 },
+    { label:"冥族小天體 (Plutino)", labelEn:"Plutino",                color:"#0284c7", group:"outer", desc:"與海王星 2:3 平均運動共振，冥王星為代表",          descEn:"In 2:3 mean-motion resonance with Neptune, like Pluto",              priority:61,  test:isPlutinoOrbit },
+    { label:"古柏帶天體 (KBO)",     labelEn:"Kuiper Belt Object (KBO)", color:"#14b8a6", group:"outer", desc:"海王星外側的小天體",                             descEn:"Small bodies beyond Neptune",                                        priority:58,  test:o=>o.a>=30.1&&o.a<50&&o.q>=5.2 },
+    { label:"離散盤天體 (SDO)",     labelEn:"Scattered Disc Object (SDO)", color:"#db2777", group:"outer", desc:"海王星外側且離心率較大的小天體",             descEn:"High-eccentricity trans-Neptunian objects",                          priority:59,  test:o=>o.a>=30.1&&o.e>=0.25&&o.q>=5.2&&!isPlutinoOrbit(o) },
+    { label:"內緣天體",             labelEn:"Inner-edge Object",      color:"#64748b", group:"belt", desc:"主帶內側邊界",                                      descEn:"Inner boundary of the main belt",                                    priority:20,  test:o=>o.a>=1.3&&o.a<2.0 },
+    { label:"主帶內側 (Inner MB)",  labelEn:"Inner Main Belt",        color:"#94a3b8", group:"belt", desc:"2.0 ~ 2.5 au",                                      descEn:"2.0 ~ 2.5 au",                                                       priority:19,  test:o=>o.a>=2.0&&o.a<2.5 },
+    { label:"主帶中側 (Middle MB)", labelEn:"Middle Main Belt",       color:"#8b97a8", group:"belt", desc:"2.5 ~ 2.82 au",                                     descEn:"2.5 ~ 2.82 au",                                                      priority:18,  test:o=>o.a>=2.5&&o.a<2.82 },
+    { label:"主帶外側 (Outer MB)",  labelEn:"Outer Main Belt",        color:"#a8a29e", group:"belt", desc:"2.82 ~ 3.27 au",                                    descEn:"2.82 ~ 3.27 au",                                                     priority:17,  test:o=>o.a>=2.82&&o.a<3.27 }
+];
+
+const ORBIT_REFERENCE_PLANETS = MAJOR_PLANETS.filter(p=>["Mercury","Venus","Earth","Mars","Jupiter","Saturn","Uranus","Neptune"].includes(p.id));
+const ORBIT_PLANE_PLANETS     = MAJOR_PLANETS.filter(p=>["Mercury","Venus","Earth","Mars","Jupiter","Saturn","Uranus","Neptune"].includes(p.id));
+
+function pName(planet) { return (window.currentLang==='en') ? planet.nameEn : planet.name; }
+
+// 產生參考線、曲線與標籤；標籤的位置由 layoutGuideLabels 依畫面大小決定
+function getHighVisibilityLines(xParam, yParam) {
+    const traces=[], shapes=[], labels=[];
+    const theme=getThemePalette(), isEn=window.currentLang==='en';
+    const addAxisGuide=(axisName,value,text,color,line)=>{
+        if(xParam===axisName){shapes.push({type:'line',xref:'x',yref:'paper',x0:value,x1:value,y0:0,y1:1,line:{color,...line},layer:'below'});labels.push({kind:'x',value,text,color});}
+        if(yParam===axisName){shapes.push({type:'line',xref:'paper',yref:'y',x0:0,x1:1,y0:value,y1:value,line:{color,...line},layer:'below'});labels.push({kind:'y',value,text,color});}
+    };
+
+    if(document.getElementById('showCustomRes').checked){
+        const nAst=parseFloat(document.getElementById('resAst').value),nPlan=parseFloat(document.getElementById('resPlan').value),aPlanet=parseFloat(document.getElementById('resPlanet').value);
+        if(nAst>0&&nPlan>0)addAxisGuide('a',aPlanet*Math.pow(nPlan/nAst,2/3),`${isEn?'Custom':'自訂'} ${nAst}:${nPlan}`,'#ec4899',{width:2,dash:'solid'});
+    }
+    if(document.getElementById('showZones').checked){
+        GUIDE_LINES.forEach(g=>addAxisGuide('a',g.value,isEn?g.labelEn:g.label,g.color,{dash:g.dash,width:g.width}));
+        ORBIT_REFERENCE_PLANETS.forEach(planet=>{
+            ['a','q','Q','i'].forEach(axisName=>{
+                const isQ=axisName==='Q';
+                addAxisGuide(axisName,planet[axisName],`${pName(planet)} ${ORBIT_AXIS_LABEL[axisName]}`,isQ?'#fca5a5':(theme.isDark?'#cbd5e1':'#475569'),{dash:isQ?'solid':'dot',width:axisName==='a'?1.2:(isQ?1.4:1)});
+            });
+        });
+        if((xParam==='a'&&yParam==='e')||(xParam==='e'&&yParam==='a')){
+            const addCurve=(as,es,text,color,opacity)=>{
+                const x=xParam==='a'?as:es,y=xParam==='a'?es:as;
+                traces.push({x,y,mode:'lines',line:{color,width:1.2},opacity,hoverinfo:'skip'});
+                labels.push({kind:'curve',x,y,text,color});
+            };
+            MAJOR_PLANETS.filter(p=>["Venus","Earth","Mars","Jupiter"].includes(p.id)).forEach(p=>{
+                const aq=[],eq=[],aQ=[],eQ=[];
+                for(let v=Math.max(p.q,0.1);v<=100;v+=0.1){const e=1-p.q/v;if(e>=0&&e<=1){aq.push(v);eq.push(e);}}
+                for(let v=0.1;v<=p.Q;v+=0.1){const e=p.Q/v-1;if(e>=0&&e<=1){aQ.push(v);eQ.push(e);}}
+                addCurve(aq,eq,`${pName(p)} q`,'#ef4444',0.6);
+                addCurve(aQ,eQ,`${pName(p)} Q`,'#fca5a5',0.7);
+            });
+        }
+    }
+    return{traces,shapes,labels};
+}
+
+const LABEL_FONT_FAMILY='Noto Sans TC, sans-serif';
+const labelMeasure=document.createElement('canvas').getContext('2d');
+function measureText(text,size){labelMeasure.font=`${size}px ${LABEL_FONT_FAMILY}`;return labelMeasure.measureText(text).width;}
+
+let guideLabels=[],lastAnnotations='';
+// 依序替每個標籤找一個不與其他標籤重疊的位置；找不到就先不顯示，放大後會重新安排
+function layoutGuideLabels(xRange,yRange,w,h){
+    const theme=getThemePalette(),placed=[],annotations=[];
+    const toX=v=>(v-xRange[0])/(xRange[1]-xRange[0])*w,toY=v=>h-(v-yRange[0])/(yRange[1]-yRange[0])*h;
+    const GAP=2,PAD=8,THICK=22;
+    if(searchResult){
+        const x=toX(searchResult[document.getElementById('xAxis').value]),y=toY(searchResult[document.getElementById('yAxis').value]),half=measureText(searchResult.name,SEARCH_STYLE.fontSize)*0.55;
+        if(Number.isFinite(x+y))placed.push({l:x-half,r:x+half,t:y-40,b:y+14});
+    }
+    const fits=b=>b.l>=0&&b.r<=w&&b.t>=0&&b.b<=h&&!placed.some(p=>b.l<p.r+GAP&&b.r>p.l-GAP&&b.t<p.b+GAP&&b.b>p.t-GAP);
+    guideLabels.forEach(label=>{
+        const long=measureText(label.text,10)+PAD,candidates=[];
+        if(label.kind==='x'){
+            const x=toX(label.value);
+            if(!(x>=0&&x<=w))return;
+            for(let t=6;t+long<=h;t+=12){candidates.push({l:x+1,r:x+1+THICK,t,b:t+long},{l:x-1-THICK,r:x-1,t,b:t+long});}
+        }else if(label.kind==='y'){
+            const y=toY(label.value);
+            if(!(y>=0&&y<=h))return;
+            const t=Math.min(Math.max(y-THICK/2,0),h-THICK);
+            for(let r=w-6;r-long>=0;r-=12)candidates.push({l:r-long,r,t,b:t+THICK});
+        }else{
+            const points=label.x.map((v,k)=>({x:toX(v),y:toY(label.y[k])})).filter(p=>p.x>=0&&p.x<=w&&p.y>=0&&p.y<=h);
+            const stride=Math.max(1,Math.floor(points.length/40)),middle=Math.floor(points.length/2);
+            points.filter((p,k)=>k%stride===0).map((p,k)=>({p,d:Math.abs(k*stride-middle)})).sort((m,n)=>m.d-n.d)
+                .forEach(({p})=>candidates.push({l:p.x+3,r:p.x+3+long,t:p.y-THICK/2,b:p.y+THICK/2}));
+        }
+        const box=candidates.find(fits);
+        if(!box)return;
+        placed.push(box);
+        annotations.push({text:label.text,showarrow:false,font:{size:10,color:theme.labelText||label.color},bgcolor:theme.labelBg,bordercolor:label.color,borderpad:2,opacity:0.95,
+            xref:'paper',yref:'paper',x:(box.l+box.r)/2/w,y:1-(box.t+box.b)/2/h,xanchor:'center',yanchor:'middle',textangle:label.kind==='x'?-90:0});
+    });
+    return annotations;
+}
+// 縮放、平移或改變大小後，重新安排標籤
+function refreshGuideLabels(){
+    const chart=document.getElementById('chart'),full=chart._fullLayout;
+    if(!full?._size)return;
+    const annotations=layoutGuideLabels(full.xaxis.range.map(Number),full.yaxis.range.map(Number),full._size.w,full._size.h),text=JSON.stringify(annotations);
+    if(text===lastAnnotations)return;
+    lastAnnotations=text;
+    Plotly.relayout(chart,{annotations});
+}
+
+function handleAxisChange(axis) {
+    const xVal=document.getElementById('xAxis').value, yVal=document.getElementById('yAxis').value;
+    if(axis==='x'||!axis){document.getElementById('xMin').value=AXIS_DEFAULTS[xVal].min;document.getElementById('xMax').value=AXIS_DEFAULTS[xVal].max;}
+    if(axis==='y'||!axis){document.getElementById('yMin').value=AXIS_DEFAULTS[yVal].min;document.getElementById('yMax').value=AXIS_DEFAULTS[yVal].max;}
+    drawChart();
+}
+
+function updateChartRange() {
+    Plotly.relayout('chart',{'xaxis.range':[parseFloat(document.getElementById('xMin').value),parseFloat(document.getElementById('xMax').value)],'yaxis.range':[parseFloat(document.getElementById('yMin').value),parseFloat(document.getElementById('yMax').value)]});
+}
+
+const OUTER_VIEW = { a:{min:0,max:50}, e:{min:0,max:1}, i:{min:0,max:50}, H:{min:-2,max:20}, q:{min:0,max:50}, Q:{min:0,max:100} };
+function setView(type) {
+    const ranges=type==='inner'?AXIS_DEFAULTS:OUTER_VIEW;
+    ['x','y'].forEach(axis=>{
+        const r=ranges[document.getElementById(`${axis}Axis`).value];
+        document.getElementById(`${axis}Min`).value=r.min;
+        document.getElementById(`${axis}Max`).value=r.max;
+    });
+    updateChartRange();
+}
+
+function syncMaxDisplayPoints(source) {
+    const ni=document.getElementById('maxDisplayPoints'), ri=document.getElementById('maxDisplayPointsRange');
+    if(source==='number'){const s=Math.max(1000,Math.min(200000,parseInt(ni.value,10)||50000));ni.value=s;ri.value=s;return s;}
+    const s=parseInt(ri.value,10)||50000;ni.value=s;return s;
+}
+function getMaxDisplayPoints(){return syncMaxDisplayPoints('number');}
+
+function resetColorRange(){const cp=document.getElementById('colorParam').value;document.getElementById('colorMin').value=AXIS_DEFAULTS[cp].min;document.getElementById('colorMax').value=AXIS_DEFAULTS[cp].max;}
+function updateColorControls(){const m=document.getElementById('colorMode').value;document.getElementById('singleColorControls').classList.toggle('hidden',m!=='single');document.getElementById('paramColorControls').classList.toggle('hidden',m!=='param');}
+function onChartPointSizeChange(val){window.currentPointSize=parseInt(val,10);const l=document.getElementById('chartPointSizeValue');if(l)l.textContent=val;drawChart();}
+
+function getThemePalette() {
+    const mode=document.getElementById('themeMode').value;
+    if(mode==='dark') return {plotBg:'#05070c',paperBg:'#05070c',gridColor:'#243045',textColor:'#e2e8f0',axisLineColor:'#94a3b8',sectionBg:'#05070c',labelBg:'rgba(15,23,42,0.94)',labelText:'#f8fafc',isDark:true};
+    return {plotBg:'#ffffff',paperBg:'#ffffff',gridColor:'#f1f5f9',textColor:'#0f172a',axisLineColor:'#cbd5e1',sectionBg:'#ffffff',labelBg:'rgba(255,255,255,0.90)',labelText:null,isDark:false};
+}
+function applyPageTheme(theme){document.body.classList.toggle('theme-dark',theme.isDark);document.body.classList.toggle('theme-light',!theme.isDark);}
+
+function getMarkerStyle(colorValues) {
+    const mode=document.getElementById('colorMode').value, theme=getThemePalette(), sz=window.currentPointSize||3;
+    if(mode==='class') return {size:sz,color:colorValues,opacity:0.7};
+    if(mode==='single') return {size:sz,color:document.getElementById('singleMarkerColor').value,opacity:0.55};
+    const cp=document.getElementById('colorParam').value, cmin=parseFloat(document.getElementById('colorMin').value), cmax=parseFloat(document.getElementById('colorMax').value);
+    return {size:sz,color:colorValues,colorscale:'Viridis',opacity:0.55,showscale:true,cmin:Number.isFinite(cmin)?cmin:AXIS_DEFAULTS[cp].min,cmax:Number.isFinite(cmax)?cmax:AXIS_DEFAULTS[cp].max,colorbar:{title:getLabel(cp),thickness:15,titlefont:{color:theme.textColor},tickfont:{color:theme.textColor}}};
+}
+
+function hideOrbitPlanePanel(){const t=document.getElementById('showOrbitPlane');if(t)t.checked=false;drawOrbitPlane(getThemePalette());}
+function degToRad(deg){return(deg||0)*Math.PI/180;}
+
+function normalizeSearchText(text){return(text||'').toString().toLowerCase().replace(/[\s()]+/g,'').replace(/^0+(\d+[a-z])$/,'$1').replace(/^0+(\d+[a-z])\//,'$1/');}
+
+function makeCometSearchAliases(token,name){
+    const aliases=new Set([token,name]);
+    const fullText=`${token} ${name}`;
+    const cometName=fullText.match(/[cpdx]\/\d{4}\s*[a-z0-9]+(?:\s*\([^)]+\))?/i);
+    if(cometName)aliases.add(cometName[0]);
+    const periodic=fullText.match(/\b0*(\d+)p\b/i);
+    if(periodic){const pN=`${periodic[1]}P`;aliases.add(pN);const sN=fullText.match(/\b0*\d+p\/([^\s(]+)/i);if(sN){aliases.add(`${pN}/${sN[1]}`);aliases.add(sN[1]);}const par=fullText.match(/\(([^)]+)\)/);if(par)aliases.add(`${pN}/${par[1]}`);}
+    const discoverer=name.match(/\(([^)]+)\)/);
+    if(discoverer)aliases.add(discoverer[1]);
+    return Array.from(aliases).map(normalizeSearchText).filter(Boolean).join(' ');
+}
+
+function buildEllipseOrbitPoints(a,e,steps=360){
+    const x=[],y=[],b=a*Math.sqrt(Math.max(0,1-e*e));
+    for(let k=0;k<=steps;k++){const E=(Math.PI*2*k)/steps;x.push(a*(Math.cos(E)-e));y.push(b*Math.sin(E));}
+    return{x,y};
+}
+
+function buildOpenConicOrbitPoints(q,e,maxR,steps=720){
+    const x=[],y=[],p=q*(1+e),limit=e>1?Math.acos(-1/e)-0.01:Math.PI-0.02;
+    for(let k=0;k<=steps;k++){const f=-limit+(2*limit*k)/steps,denom=1+e*Math.cos(f),r=denom>0.0001?p/denom:Infinity;if(!Number.isFinite(r)||r>maxR){x.push(null);y.push(null);continue;}x.push(r*Math.cos(f));y.push(r*Math.sin(f));}
+    return{x,y};
+}
+
+const GAUSS_K=0.01720209895;          // 高斯引力常數（rad/day）
+const J2000=2451545.0;
+function normalizeDeg180(d){return((d+180)%360+360)%360-180;}
+function planetMeanLongitude(planet,jd){return planet.L0+planet.Ld*(jd-J2000)/36525;}
+function jdFromDate(date){return date.getTime()/86400000+2440587.5;}
+// 曆日轉儒略日；1582/10/15 以前使用儒略曆
+function jdFromCalendar(y,m,d){
+    const gregorian=y*10000+m*100+d>=15821015;
+    if(m<=2){y--;m+=12;}
+    const b=gregorian?2-Math.floor(y/100)+Math.floor(y/400):0;
+    return Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+d+b-1524.5;
+}
+// MPC 壓縮日期，例如 K25BL = 2025-11-21
+function jdFromPackedEpoch(text){
+    if(!/^[I-K]\d\d[1-9A-C][1-9A-V]$/.test(text))return null;
+    const n=ch=>parseInt(ch,36);
+    return jdFromCalendar(n(text[0])*100+parseInt(text.slice(1,3),10),n(text[3]),n(text[4]));
+}
+
+function solveKeplerEllipse(M,e){
+    const m=normalizeDeg180(M*180/Math.PI)*Math.PI/180,sign=m<0?-1:1,am=Math.abs(m);
+    let E=e>0.8?Math.PI:am;
+    for(let i=0;i<60;i++){const d=(E-e*Math.sin(E)-am)/(1-e*Math.cos(E));E-=d;if(Math.abs(d)<1e-10)break;}
+    return sign*E;
+}
+// 由近日點起算的天數 → 軌道面座標（x 軸指向近日點）；適用橢圓、拋物線、雙曲線
+function openOrbitPosition(q,e,days){
+    if(Math.abs(e-1)<1e-9){
+        const w=3*GAUSS_K*days/Math.sqrt(2*q*q*q)/2,y=Math.cbrt(w+Math.sqrt(w*w+1)),t=y-1/y;
+        return{x:q*(1-t*t),y:2*q*t};
+    }
+    const a=q/(e-1),N=GAUSS_K*days/Math.pow(a,1.5),sign=N<0?-1:1,an=Math.abs(N);
+    let H=Math.cbrt(6*an);
+    for(let i=0;i<100;i++){const d=(e*Math.sinh(H)-H-an)/(e*Math.cosh(H)-1);if(!Number.isFinite(d))break;H-=d;if(Math.abs(d)<1e-10)break;}
+    return{x:a*(e-Math.cosh(H)),y:sign*a*Math.sqrt(e*e-1)*Math.sinh(H)};
+}
+
+// 軌道面座標 → 黃道面投影（從黃道北方俯視）
+function eclipticRotation(item){
+    const w=degToRad(item.peri),n=degToRad(item.node),ci=Math.cos(degToRad(item.i));
+    const cw=Math.cos(w),sw=Math.sin(w),cn=Math.cos(n),sn=Math.sin(n);
+    return{xx:cw*cn-sw*sn*ci,xy:-sw*cn-cw*sn*ci,yx:cw*sn+sw*cn*ci,yy:-sw*sn+cw*cn*ci};
+}
+function projectPoints(pts,item){
+    const r=eclipticRotation(item);
+    return{x:pts.x.map((v,k)=>v===null?null:v*r.xx+pts.y[k]*r.xy),y:pts.x.map((v,k)=>v===null?null:v*r.yx+pts.y[k]*r.yy)};
+}
+
+// 天體在指定日期的位置（二體運動推算，投影到黃道面）
+function computePlanePosition(item,jd){
+    if(!item||!Number.isFinite(item.q)||!Number.isFinite(item.e))return null;
+    let p;
+    if(hasPhysicalSemimajorAxis(item)){
+        const n=GAUSS_K/Math.pow(item.a,1.5);
+        let M;
+        if(item.Ld!==undefined)M=degToRad(planetMeanLongitude(item,jd)-item.varpi);
+        else if(item.isComet){if(!Number.isFinite(item.Tp))return null;M=n*(jd-item.Tp);}
+        else M=degToRad(item.M)+(Number.isFinite(item.epoch)?n*(jd-item.epoch):0);
+        const E=solveKeplerEllipse(M,item.e);
+        p={x:item.a*(Math.cos(E)-item.e),y:item.a*Math.sqrt(1-item.e*item.e)*Math.sin(E)};
+    }else{
+        if(!Number.isFinite(item.Tp))return null;
+        p=openOrbitPosition(item.q,item.e,jd-item.Tp);
+    }
+    const r=eclipticRotation(item);
+    return{x:p.x*r.xx+p.y*r.xy,y:p.x*r.yx+p.y*r.yy};
+}
+
+function createDatasetItem(index){return{isComet:!!asteroidData.isComet,a:asteroidData.a[index],e:asteroidData.e[index],i:asteroidData.i[index],H:asteroidData.H[index],q:asteroidData.q[index],Q:asteroidData.Q[index],name:asteroidData.name[index],id:asteroidData.id[index],M:asteroidData.M?.[index],peri:asteroidData.peri?.[index],node:asteroidData.node?.[index],epoch:asteroidData.epoch[index],Tp:asteroidData.Tp[index],dJ:asteroidData.dJ[index]};}
+
+function getOrbitPlaneExtent(item){
+    const pe=Math.max(...ORBIT_PLANE_PLANETS.map(p=>p.Q||p.a*(1+p.e)));
+    let oe=0;if(item&&Number.isFinite(item.e)&&Number.isFinite(item.q)){if(item.e<1&&Number.isFinite(item.Q))oe=item.Q;else oe=Math.max(pe,item.q*12);}
+    return Math.min(80,Math.max(pe,oe,6)*1.08);
+}
+
+function drawOrbitPlane(theme=getThemePalette()){
+    const panel=document.getElementById('orbitPlanePanel'),chart=document.getElementById('orbitPlaneChart'),subtitle=document.getElementById('orbitPlaneSubtitle'),toggle=document.getElementById('showOrbitPlane');
+    if(!panel||!chart||!toggle||!toggle.checked){if(panel)panel.classList.add('hidden');document.getElementById('orbitSplitter').classList.add('hidden');return;}
+    panel.classList.remove('hidden');document.getElementById('orbitSplitter').classList.remove('hidden');
+    if(!orbitPlaneResizeObserver){orbitPlaneResizeObserver=new ResizeObserver(()=>{if(chart.offsetParent&&chart._fullLayout)Plotly.Plots.resize(chart);});orbitPlaneResizeObserver.observe(panel);}
+    const today=new Date(),jd=jdFromDate(today),dateText=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+    const extent=getOrbitPlaneExtent(searchResult),planetColor=theme.isDark?'#94a3b8':'#64748b',labelColor=theme.isDark?'#e2e8f0':'#334155',pointColor=theme.isDark?'rgba(125,211,252,0.42)':'rgba(37,99,235,0.34)';
+    const traces=[{x:[0],y:[0],mode:'markers+text',type:'scatter',name:'Sun',text:[T('sun_label')],textposition:'top center',hoverinfo:'text',marker:{size:10,color:'#f59e0b',line:{color:theme.isDark?'#fde68a':'#92400e',width:1}},textfont:{color:labelColor,size:11}}];
+    const planetMarkers=[];
+    ORBIT_PLANE_PLANETS.forEach(planet=>{
+        const pts=projectPoints(buildEllipseOrbitPoints(planet.a,planet.e),planet),pos=computePlanePosition(planet,jd),pn=pName(planet);
+        traces.push({x:pts.x,y:pts.y,mode:'lines',type:'scatter',name:pn,hoverinfo:'name',line:{color:planetColor,width:planet.id==='Jupiter'?2:1,dash:planet.id==='Earth'?'dot':'solid'}});
+        planetMarkers.push({x:[pos.x],y:[pos.y],mode:'markers+text',type:'scatter',name:pn,text:[pn],textposition:'top center',hoverinfo:'name',marker:{size:planet.id==='Jupiter'?9:6,color:labelColor},textfont:{color:labelColor,size:planet.id==='Jupiter'?11:9},showlegend:false});
+    });
+    if(asteroidData?.a?.length){
+        const px=[],py=[],hover=[],ids=[],colors=[],byClass=document.getElementById('colorMode').value==='class';
+        getDisplaySample().indices.forEach(j=>{const item=createDatasetItem(j),pos=computePlanePosition(item,jd);if(!pos||!(Math.abs(pos.x)<=extent&&Math.abs(pos.y)<=extent))return;px.push(pos.x);py.push(pos.y);if(byClass)colors.push(CLASS_LIST[asteroidData.cls[j]].color);hover.push(`<b>${item.name}</b><br>a: ${formatAForDisplay(item)}<br>q: ${item.q.toFixed(6)} au<br>e: ${item.e.toFixed(6)}`);ids.push(j);});
+        traces.push({x:px,y:py,text:hover,customdata:ids,mode:'markers',type:'scattergl',name:T('body_pos'),hoverinfo:'text',marker:{size:3,color:byClass?colors:pointColor,opacity:0.75}});
+    }
+    traces.push(...planetMarkers);
+    if(searchResult&&Number.isFinite(searchResult.e)&&Number.isFinite(searchResult.q)){
+        const isOpen=searchResult.e>=1||!hasPhysicalSemimajorAxis(searchResult),rot=eclipticRotation(searchResult),nowPos=computePlanePosition(searchResult,jd);
+        const pts=projectPoints(isOpen?buildOpenConicOrbitPoints(searchResult.q,searchResult.e,extent*1.5):buildEllipseOrbitPoints(searchResult.a,searchResult.e),searchResult);
+        const orbitLabel=isOpen?T('hyperbolic'):T('elliptical'),periLabel=T('perihelion');
+        traces.push({x:pts.x,y:pts.y,mode:'lines',type:'scattergl',name:searchResult.name,hoverinfo:'name',line:{color:'#ef4444',width:3}});
+        traces.push({x:[searchResult.q*rot.xx],y:[searchResult.q*rot.yx],mode:'markers+text',type:'scatter',name:periLabel,text:[periLabel],textposition:'bottom center',hovertemplate:`q: ${searchResult.q.toFixed(6)} au<extra></extra>`,marker:{size:8,color:'#ef4444',line:{color:'#ffffff',width:1}},textfont:{color:'#ef4444',size:10}});
+        if(nowPos)traces.push({x:[nowPos.x],y:[nowPos.y],mode:'markers',type:'scatter',name:searchResult.name,hoverinfo:'name',marker:{size:14,symbol:'star',color:'#ef4444',line:{color:'#ffffff',width:1}}});
+        subtitle.textContent=`${searchResult.name}：${orbitLabel}｜${T('position_date')} ${dateText}`;
+    } else { subtitle.textContent=`${T('orbit_plane_hint')}｜${T('position_date')} ${dateText}`; }
+    const layout={margin:{t:12,r:16,b:34,l:38},showlegend:false,paper_bgcolor:theme.paperBg,plot_bgcolor:theme.plotBg,font:{family:'Noto Sans TC, sans-serif',color:theme.textColor},xaxis:{title:'au',range:orbitPlaneViewState?.xRange||[-extent,extent],zeroline:true,zerolinecolor:theme.axisLineColor,gridcolor:theme.gridColor,linecolor:theme.axisLineColor,tickfont:{color:theme.textColor},titlefont:{color:theme.textColor}},yaxis:{title:'au',range:orbitPlaneViewState?.yRange||[-extent,extent],scaleanchor:'x',scaleratio:1,zeroline:true,zerolinecolor:theme.axisLineColor,gridcolor:theme.gridColor,linecolor:theme.axisLineColor,tickfont:{color:theme.textColor},titlefont:{color:theme.textColor}},hovermode:'closest',dragmode:'pan',uirevision:'orbit-plane-static-view'};
+    Plotly.react(chart,traces,layout,{responsive:true,displaylogo:false,displayModeBar:true,scrollZoom:true,modeBarButtonsToRemove:['lasso2d','select2d']}).then(()=>{
+        if(!chart._hasOrbitClickListener){chart.on('plotly_click',data=>{const idx=data.points[0]?.customdata;if(Number.isInteger(idx))selectByIndex(idx);});chart._hasOrbitClickListener=true;}
+        if(!chart._hasOrbitRelayoutListener){chart.on('plotly_relayout',eventData=>{if(eventData['xaxis.range[0]']!==undefined&&eventData['yaxis.range[0]']!==undefined)orbitPlaneViewState={xRange:[eventData['xaxis.range[0]'],eventData['xaxis.range[1]']],yRange:[eventData['yaxis.range[0]'],eventData['yaxis.range[1]']]};});chart._hasOrbitRelayoutListener=true;}
+    });
+}
+
+const hiddenClasses=new Set();
+let sampleCache=null;
+
+// 主帶各區的邊界彼此相連，必須用同一比例抽樣，否則會出現假的疏密差異
+function sampleStratum(cls){return cls.group==='belt'||cls.group==='family'?'belt':cls.label;}
+
+// 決定要畫哪些天體：總數超過上限時，一半名額優先保留給各稀少族群，其餘按數量比例分配
+function getDisplaySample(){
+    const limit=getMaxDisplayPoints(),key=`${limit}|${[...hiddenClasses].sort().join()}`;
+    if(sampleCache&&sampleCache.data===asteroidData&&sampleCache.key===key)return sampleCache;
+    const strata=new Map(),cls=asteroidData.cls;
+    const listOf=CLASS_LIST.map((c,k)=>{
+        if(hiddenClasses.has(k))return null;
+        const name=sampleStratum(c);
+        if(!strata.has(name))strata.set(name,[]);
+        return strata.get(name);
+    });
+    let total=0;
+    // 主帶範圍內未分類的天體也跟主帶同一比例抽樣，避免在分類邊界出現假的密集區
+    if(!strata.has('belt'))strata.set('belt',[]);
+    const beltList=strata.get('belt'),other=UNCLASSIFIED.index;
+    for(let j=0;j<cls.length;j++){let list=listOf[cls[j]];if(!list)continue;if(cls[j]===other&&asteroidData.a[j]>0&&asteroidData.a[j]<4.6)list=beltList;list.push(j);total++;}
+    const lists=[...strata.values()].filter(l=>l.length).sort((l,r)=>r.length-l.length);
+    let quotas=lists.map(l=>l.length);
+    if(total>limit){
+        let left=limit/2,level=0;
+        [...lists].reverse().forEach((l,k,all)=>{const share=left/(all.length-k);const got=Math.min(l.length,share);level=Math.max(level,got);left-=got;});
+        const base=lists.map(l=>Math.min(l.length,level)),rest=total-base.reduce((x,y)=>x+y,0),free=limit-base.reduce((x,y)=>x+y,0);
+        quotas=lists.map((l,k)=>Math.floor(base[k]+(l.length-base[k])*free/rest));
+    }
+    // 數量多的先畫，稀少族群最後畫，才不會被蓋住
+    const indices=[],shown=new Array(CLASS_LIST.length).fill(0);
+    lists.forEach((l,k)=>{for(let n=0;n<quotas[k];n++){const j=l[Math.floor(n*l.length/quotas[k])];indices.push(j);shown[cls[j]]++;}});
+    sampleCache={data:asteroidData,key,indices,shown,sampled:total>limit};
+    return sampleCache;
+}
+
+// 建立族群圖例與篩選清單
+function buildClassFilter(){
+    const section=document.getElementById('classFilterSection'),box=document.getElementById('classFilterList');
+    section.classList.toggle('hidden',!asteroidData);
+    if(!asteroidData)return;
+    const scrollTop=box.scrollTop;
+    box.replaceChildren();
+    const makeRow=(text,ids,color)=>{
+        const row=document.createElement('label'),input=document.createElement('input'),name=document.createElement('span');
+        row.className=color?'class-row':'class-row class-group';
+        input.type='checkbox';input.dataset.classes=ids.join();
+        input.onchange=()=>{ids.forEach(k=>input.checked?hiddenClasses.delete(k):hiddenClasses.add(k));drawChart();};
+        name.className='class-name';name.textContent=text;
+        row.append(input);
+        if(color){const dot=document.createElement('span');dot.className='class-dot';dot.style.backgroundColor=color;row.append(dot);}
+        row.append(name);
+        if(color){const count=document.createElement('span');count.className='class-count';count.dataset.countFor=ids[0];row.append(count);}
+        box.append(row);
+    };
+    CLASS_GROUPS.forEach(group=>{
+        const members=CLASS_LIST.filter(c=>c.group===group&&asteroidData.classCounts[c.index]>0);
+        if(!members.length)return;
+        makeRow(T(`group_${group}`),members.map(c=>c.index),null);
+        members.forEach(c=>makeRow(window.currentLang==='en'?c.labelEn:c.label,[c.index],c.color));
+    });
+    box.scrollTop=scrollTop;
+}
+function updateClassFilter(sample){
+    document.querySelectorAll('#classFilterList input').forEach(input=>{
+        const ids=input.dataset.classes.split(',').map(Number),visible=ids.filter(k=>!hiddenClasses.has(k)).length;
+        input.checked=visible===ids.length;input.indeterminate=visible>0&&visible<ids.length;
+    });
+    document.querySelectorAll('#classFilterList .class-count').forEach(el=>{
+        const k=Number(el.dataset.countFor),total=asteroidData.realCounts[k],shown=sample.shown[k];
+        el.textContent=shown===total||hiddenClasses.has(k)?total.toLocaleString():`${shown.toLocaleString()} / ${total.toLocaleString()}`;
+    });
+    document.getElementById('sampleNote').classList.toggle('hidden',!sample.sampled&&asteroidData.realCounts===asteroidData.classCounts);
+}
+function setAllClasses(visible){
+    hiddenClasses.clear();
+    if(!visible)CLASS_LIST.forEach(c=>hiddenClasses.add(c.index));
+    drawChart();
+}
+
+function drawChart(){
+    const chartDiv=document.getElementById('chart'),chartSection=document.getElementById('chartSection');
+    const xParam=document.getElementById('xAxis').value,yParam=document.getElementById('yAxis').value,colorParam=document.getElementById('colorParam').value;
+    const theme=getThemePalette();applyPageTheme(theme);let traces=[];
+    if(asteroidData){
+        const totalCount=asteroidData.a.length,sample=getDisplaySample(),byClass=document.getElementById('colorMode').value==='class';
+        updateClassFilter(sample);
+        const x=[],y=[],c=[],t=[],ids=[];
+        for(const j of sample.indices){
+            x.push(asteroidData[xParam][j]);y.push(asteroidData[yParam][j]);c.push(byClass?CLASS_LIST[asteroidData.cls[j]].color:asteroidData[colorParam][j]);
+            const itemView=createDatasetItem(j);
+            const cls=classifyItem(itemView);
+            const secondary=cls.secondary.length?` / ${cls.secondary.map(g=>(window.currentLang==='en')?g.labelEn:g.label).join(', ')}`: '';
+            const primaryLabel=(window.currentLang==='en')?cls.primary.labelEn:cls.primary.label;
+            t.push(`<b>${asteroidData.name[j]}</b><br>${T('hover_class')}：${primaryLabel}${secondary}<br>a: ${formatAForDisplay(itemView)}<br>q: ${asteroidData.q[j].toFixed(6)} au<br>e: ${asteroidData.e[j].toFixed(6)}<br>i: ${asteroidData.i[j].toFixed(1)}°`);
+            ids.push(j);
+        }
+        traces.push({x,y,text:t,customdata:ids,mode:'markers',type:'scattergl',hoverinfo:'text',marker:getMarkerStyle(c)});
+        const statusTpl=T('loaded_status');
+        document.getElementById('dataStatus').innerText=statusTpl.replace('{n}',totalCount.toLocaleString()).replace('{m}',x.filter((v,k)=>Number.isFinite(v)&&Number.isFinite(y[k])).length.toLocaleString());
+    }
+    const helpers=getHighVisibilityLines(xParam,yParam);traces=traces.concat(helpers.traces);guideLabels=helpers.labels;
+    if(searchResult){traces.push({x:[searchResult[xParam]],y:[searchResult[yParam]],text:[searchResult.name],mode:'markers+text',type:'scattergl',textposition:'top center',textfont:{size:SEARCH_STYLE.fontSize,color:SEARCH_STYLE.starColor,weight:'bold'},marker:{size:SEARCH_STYLE.starSize,symbol:'star',color:SEARCH_STYLE.starColor,line:{color:'white',width:2}}});}
+    const layout={title:{text:T('chart_title'),font:{size:14}},xaxis:{title:getLabel(xParam),range:[document.getElementById('xMin').value,document.getElementById('xMax').value],gridcolor:theme.gridColor,linecolor:theme.axisLineColor,tickfont:{color:theme.textColor},titlefont:{color:theme.textColor}},yaxis:{title:getLabel(yParam),range:[document.getElementById('yMin').value,document.getElementById('yMax').value],gridcolor:theme.gridColor,linecolor:theme.axisLineColor,tickfont:{color:theme.textColor},titlefont:{color:theme.textColor}},font:{family:'Noto Sans TC, sans-serif',color:theme.textColor},showlegend:false,plot_bgcolor:theme.plotBg,paper_bgcolor:theme.paperBg,annotations:[],shapes:helpers.shapes,margin:{t:50,r:40,b:60,l:60},hovermode:'closest',dragmode:'pan',uirevision:'orbit-plane-static-view'};
+    chartSection.style.backgroundColor=theme.sectionBg;drawOrbitPlane(theme);
+    const size=chartDiv._fullLayout?._size||{w:Math.max(50,chartDiv.clientWidth-100),h:Math.max(50,chartDiv.clientHeight-110)};
+    layout.annotations=layoutGuideLabels(layout.xaxis.range.map(Number),layout.yaxis.range.map(Number),size.w,size.h);
+    lastAnnotations=JSON.stringify(layout.annotations);
+    Plotly.react(chartDiv,traces,layout,config).then(()=>{
+        refreshGuideLabels();
+        if(!chartDiv._hasRelayoutListener){
+            chartDiv.on('plotly_relayout',eventData=>{if(!('annotations' in eventData))refreshGuideLabels();if(eventData['xaxis.range[0]']!==undefined){document.getElementById('xMin').value=eventData['xaxis.range[0]'].toFixed(3);document.getElementById('xMax').value=eventData['xaxis.range[1]'].toFixed(3);}if(eventData['yaxis.range[0]']!==undefined){document.getElementById('yMin').value=eventData['yaxis.range[0]'].toFixed(3);document.getElementById('yMax').value=eventData['yaxis.range[1]'].toFixed(3);}});
+            chartDiv.on('plotly_click',data=>{const idx=data.points[0]?.customdata;if(Number.isInteger(idx))selectByIndex(idx);});
+            chartDiv._hasRelayoutListener=true;
+        }
+    });
+}
+
+function getLabel(v){
+    if(window.currentLang==='en') return {a:'Semi-major Axis a (au)',e:'Eccentricity e',i:'Inclination i (deg)',H:'Absolute Magnitude H',q:'Perihelion q (au)',Q:'Aphelion Q (au)'}[v];
+    return {a:'半長軸 a (au)',e:'偏心率 e',i:'軌道傾角 i (deg)',H:'絕對星等 H',q:'近日距 q (au)',Q:'遠日距 Q (au)'}[v];
+}
+
+// 彗星依軌道週期與木星 Tisserand 參數分類（Levison & Duncan）
+const COMET_CLASSES = {
+    open:   { label:"拋物線／雙曲線彗星", labelEn:"Parabolic / Hyperbolic comet", color:"#be123c", desc:"離心率 e ≥ 1，沒有有限的半長軸與遠日距", descEn:"Eccentricity e ≥ 1: no finite semi-major axis or aphelion" },
+    encke:  { label:"恩克型彗星",         labelEn:"Encke-type comet",             color:"#0d9488", desc:"木星 Tisserand 參數大於 3，軌道在木星內側", descEn:"Jupiter Tisserand parameter > 3, orbit inside Jupiter's" },
+    chiron: { label:"凱龍型彗星",         labelEn:"Chiron-type comet",            color:"#8b5cf6", desc:"木星 Tisserand 參數大於 3，軌道在木星外側", descEn:"Jupiter Tisserand parameter > 3, orbit outside Jupiter's" },
+    jfc:    { label:"木星族彗星",         labelEn:"Jupiter-family comet",         color:"#2563eb", desc:"木星 Tisserand 參數介於 2 與 3 之間",       descEn:"Jupiter Tisserand parameter between 2 and 3" },
+    halley: { label:"哈雷型彗星",         labelEn:"Halley-type comet",            color:"#7c3aed", desc:"木星 Tisserand 參數小於 2，週期短於 200 年", descEn:"Jupiter Tisserand parameter < 2, period under 200 years" },
+    long:   { label:"長週期彗星",         labelEn:"Long-period comet",            color:"#b45309", desc:"木星 Tisserand 參數小於 2，週期 200 年以上", descEn:"Jupiter Tisserand parameter < 2, period of 200 years or more" }
+};
+
+function cometClass(item){
+    if(!hasPhysicalSemimajorAxis(item))return COMET_CLASSES.open;
+    const aJ=5.2026,tj=aJ/item.a+2*Math.cos(degToRad(item.i))*Math.sqrt(item.a/aJ*(1-item.e*item.e));
+    if(tj>3)return item.a<aJ?COMET_CLASSES.encke:COMET_CLASSES.chiron;
+    if(tj>=2)return COMET_CLASSES.jfc;
+    return Math.pow(item.a,1.5)<200?COMET_CLASSES.halley:COMET_CLASSES.long;
+}
+
+const UNCLASSIFIED={label:"未歸入主要族群",labelEn:"Unclassified",color:"#78716c",desc:"目前規則未對應到明確的小行星族群",descEn:"No matching classification rule found",priority:0,group:'other'};
+const RULES_BY_PRIORITY=[...GROUP_RULES].sort((l,r)=>r.priority-l.priority);
+Object.values(COMET_CLASSES).forEach(c=>{c.group='comet';});
+// 所有類別的統一清單；資料中以索引記錄每顆天體的主分類
+const CLASS_LIST=[...GROUP_RULES,UNCLASSIFIED,...Object.values(COMET_CLASSES)];
+CLASS_LIST.forEach((c,k)=>{c.index=k;});
+const CLASS_GROUPS=['nea','belt','family','jupiter','outer','other','comet'];
+
+function primaryClass(item){return item.isComet?cometClass(item):(RULES_BY_PRIORITY.find(r=>r.test(item))||UNCLASSIFIED);}
+function classifyItem(item){
+    const primary=primaryClass(item);
+    const secondary=item.isComet?[]:RULES_BY_PRIORITY.filter(r=>r!==primary&&r.test(item)).slice(0,3);
+    return{primary,secondary};
+}
+
+function selectByIndex(idx){
+    if(!asteroidData||!(idx>=0&&idx<asteroidData.a.length))return;
+    searchResult=createDatasetItem(idx);
+    updateSearchCard(searchResult);drawChart();
+}
+
+const MAX_SEARCH_MATCHES=8;
+// 排序：完全符合（編號、名稱、暫定編號）→ 開頭符合 → 部分符合
+function findMatches(query){
+    const buckets=[[],[],[]];let total=0;
+    const keys=asteroidData.searchKeys;
+    for(let j=0;j<keys.length;j++){
+        const key=keys[j];
+        if(!key.includes(query))continue;
+        total++;
+        const padded=` ${key} `;
+        const rank=padded.includes(` ${query} `)?0:(padded.includes(` ${query}`)?1:2);
+        if(buckets[rank].length<MAX_SEARCH_MATCHES)buckets[rank].push(j);
+    }
+    return{total,indices:buckets.flat().slice(0,MAX_SEARCH_MATCHES)};
+}
+
+function renderSearchMatches(state){
+    searchMatchState=state;
+    const box=document.getElementById('searchMatches');
+    box.replaceChildren();
+    box.classList.toggle('hidden',!state);
+    if(!state)return;
+    const msg=document.createElement('p');
+    msg.className='text-xs text-slate-500';
+    box.appendChild(msg);
+    if(!state.total){
+        msg.textContent=T(asteroidData?'search_none':'search_no_data').replace('{q}',state.text);
+        return;
+    }
+    msg.textContent=T(state.total>state.indices.length?'search_many':'search_found').replace('{n}',state.total.toLocaleString()).replace('{m}',state.indices.length);
+    state.indices.forEach(idx=>{
+        const b=document.createElement('button');
+        b.type='button';
+        b.className='search-match';
+        b.textContent=asteroidData.name[idx];
+        b.onclick=()=>selectByIndex(idx);
+        box.appendChild(b);
+    });
+}
+
+function performSearch(){
+    const text=document.getElementById('searchInput').value.trim(),query=normalizeSearchText(text);
+    searchResult=null;
+    let state=null;
+    if(query){
+        const planet=MAJOR_PLANETS.find(p=>normalizeSearchText(p.id)===query||normalizeSearchText(p.name)===query||normalizeSearchText(p.nameEn)===query);
+        if(planet)searchResult=planet;
+        else{
+            const found=asteroidData?findMatches(query):{total:0,indices:[]};
+            if(found.total)searchResult=createDatasetItem(found.indices[0]);
+            if(found.total!==1)state={...found,text};
+        }
+    }
+    renderSearchMatches(state);
+    updateSearchCard(searchResult);
+    drawChart();
+}
+
+function updateSearchCard(item){
+    const card=document.getElementById('searchInfoCard');
+    if(!item){card.classList.add('hidden');return;}
+    const cls=item.type?{primary:{label:item.type,labelEn:item.type,color:"#0f172a",desc:"行星參考點",descEn:"Planet reference"},secondary:[]}:classifyItem(item);
+    const isEn=window.currentLang==='en';
+    const primaryLabel=isEn?cls.primary.labelEn:cls.primary.label;
+    const primaryDesc=isEn?cls.primary.descEn:cls.primary.desc;
+    const secondaryBadges=cls.secondary.length?`<div class="mt-2"><div class="text-[10px] font-bold text-slate-400 mb-1">${T('sub_class')}</div>${cls.secondary.map(g=>`<span class="subtype-badge">${isEn?g.labelEn:g.label}</span>`).join('')}</div>`:'';
+    card.innerHTML=`<h4 class="font-black text-slate-900 text-lg">${item.name}</h4><div class="text-[10px] font-bold text-slate-400 mt-1 mb-1">${T('main_class')}</div><span class="type-badge" style="background-color:${cls.primary.color}">${primaryLabel}</span>${secondaryBadges}<p class="text-[10px] text-slate-500 mt-2">${primaryDesc}${cls.primary.family?`<br>${T('family_note')}`:''}</p><div class="grid grid-cols-2 gap-2 mt-3 p-2 bg-white rounded border text-xs font-mono"><div>a: ${formatAForDisplay(item)}</div><div>e: ${item.e.toFixed(6)}</div><div>q: ${item.q.toFixed(6)}</div><div>Q: ${hasPhysicalSemimajorAxis(item)?formatNum(item.Q,6):T('open_orbit')}</div><div>i: ${item.i.toFixed(1)}°</div><div>H: ${formatNum(item.H,1)}</div></div>`;
+    card.classList.remove('hidden');
+}
+
+function liveSearch(){clearTimeout(searchTimeout);searchTimeout=setTimeout(performSearch,300);}
+function hasPhysicalSemimajorAxis(item){return Number.isFinite(item.a)&&item.a>0&&item.e<1;}
+function formatNum(v,digits){return Number.isFinite(v)?v.toFixed(digits):'—';}
+function formatAForDisplay(item){return hasPhysicalSemimajorAxis(item)?`${item.a.toFixed(6)} au`:T('open_orbit');}
+function makeEmptyDataset(){return{a:[],e:[],i:[],H:[],q:[],Q:[],M:[],peri:[],node:[],id:[],name:[],searchKeys:[],epoch:[],Tp:[],dJ:[],cls:[],classCounts:new Array(CLASS_LIST.length).fill(0),isComet:false};}
+
+function parseNumOrNull(text){const v=parseFloat(text);return Number.isFinite(v)?v:null;}
+// 複製成獨立字串，避免短字串一直佔住整段檔案文字的記憶體
+function ownString(text){return(' '+text).slice(1);}
+
+const JUPITER=MAJOR_PLANETS.find(p=>p.id==='Jupiter');
+const epochCache=new Map();
+function recordClass(p){
+    const k=p.a.length-1,index=primaryClass({isComet:p.isComet,a:p.a[k],e:p.e[k],i:p.i[k],q:p.q[k],Q:p.Q[k],dJ:p.dJ[k]}).index;
+    p.cls.push(index);p.classCounts[index]++;
+}
+
+function parseMpcorbLine(line,p){
+    if(line.length<=110)return;
+    const col=k=>line.substring(POS[k][0],POS[k][1]);
+    const a=parseFloat(col('a')),e=parseFloat(col('e'));
+    if(isNaN(a)||isNaN(e))return;
+    const id=ownString(col('id').trim())||`MPC-${p.a.length+1}`,name=ownString(col('name').trim())||'unnamed';
+    p.a.push(a);p.e.push(e);p.id.push(id);p.name.push(name);
+    p.i.push(parseFloat(col('i'))||0);p.H.push(parseNumOrNull(col('H')));
+    p.M.push(parseFloat(col('M'))||0);p.peri.push(parseFloat(col('peri'))||0);p.node.push(parseFloat(col('node'))||0);
+    p.q.push(a*(1-e));p.Q.push(a*(1+e));
+    const epochText=line.substring(20,25);
+    if(!epochCache.has(epochText))epochCache.set(epochText,jdFromPackedEpoch(epochText));
+    const epoch=epochCache.get(epochText),k=p.a.length-1;
+    p.epoch.push(epoch);p.Tp.push(null);
+    p.dJ.push(epoch===null?null:normalizeDeg180(p.M[k]+p.peri[k]+p.node[k]-planetMeanLongitude(JUPITER,epoch)));
+    recordClass(p);
+    const numbered=name.match(/^\((\d+)\)\s*(.*)$/);
+    const keys=numbered?[id,numbered[1],numbered[2],numbered[1]+numbered[2]]:[id,name];
+    p.searchKeys.push(keys.map(normalizeSearchText).filter(Boolean).join(' '));
+}
+
+// MPC 彗星軌道檔為固定欄寬；曆元、星等可能空白，因此不能用空白切欄
+function parseCometElsLine(line,p){
+    if(line.length<80||line.trimStart()[0]==='#')return;
+    const q=parseFloat(line.substring(30,39)),e=parseFloat(line.substring(41,49)),iDeg=parseFloat(line.substring(71,79));
+    if(!Number.isFinite(q)||!Number.isFinite(e)||!Number.isFinite(iDeg)||q<=0||e<=0)return;
+    const token=ownString(line.substring(0,12).trim()),name=ownString(line.substring(102,158).trim())||token;
+    const a=e<1?q/(1-e):null;
+    p.a.push(a);p.e.push(e);p.i.push(iDeg);p.H.push(parseNumOrNull(line.substring(91,95)));
+    p.q.push(q);p.Q.push(a===null?null:a*(1+e));p.M.push(0);
+    p.peri.push(parseFloat(line.substring(51,59))||0);p.node.push(parseFloat(line.substring(61,69))||0);
+    p.id.push(token);p.name.push(name);p.searchKeys.push(makeCometSearchAliases(token,name));
+    const [year,month,day]=line.substring(14,30).trim().split(/\s+/).map(Number);
+    p.epoch.push(null);p.dJ.push(null);p.Tp.push([year,month,day].every(Number.isFinite)?jdFromCalendar(year,month,day):null);
+    recordClass(p);
+}
+
+const LOAD_CHUNK_BYTES=4*1024*1024;
+// 分段讀取並解析，段落之間把控制權還給瀏覽器，畫面才不會卡住
+async function parseOrbitFile(file,onProgress){
+    const decoder=new TextDecoder('utf-8'),data=makeEmptyDataset();
+    let rest='',parseLine=null;
+    const consume=lines=>{
+        for(const line of lines){
+            if(!parseLine){
+                if(!line.trim())continue;
+                data.isComet=line.includes('/');
+                parseLine=data.isComet?parseCometElsLine:parseMpcorbLine;
+            }
+            parseLine(line,data);
+        }
+    };
+    for(let offset=0;offset<file.size;offset+=LOAD_CHUNK_BYTES){
+        const end=Math.min(offset+LOAD_CHUNK_BYTES,file.size);
+        const buffer=await file.slice(offset,end).arrayBuffer();
+        const lines=(rest+decoder.decode(buffer,{stream:end<file.size})).split(/\r?\n/);
+        rest=lines.pop();
+        consume(lines);
+        onProgress(end/file.size,data.a.length);
+        await new Promise(resolve=>setTimeout(resolve,0));
+    }
+    if(rest)consume([rest]);
+    return data;
+}
+
+// 示範資料放在 data/*.js，用 script 標籤載入，直接雙擊開啟網頁（file://）時也能用
+function loadDemoScript(kind){
+    if(window.DEMO_DATA?.[kind])return Promise.resolve();
+    return new Promise((resolve,reject)=>{
+        const el=document.createElement('script');
+        el.src=`data/demo_${kind}.js`;
+        el.onload=resolve;
+        el.onerror=()=>{el.remove();reject(new Error(`cannot load ${el.src}`));};
+        document.head.appendChild(el);
+    });
+}
+async function loadDemo(kind){
+    try{await loadDemoScript(kind);}
+    catch(err){console.error(err);document.getElementById('dataStatus').innerText=T('demo_missing');return;}
+    const demo=window.DEMO_DATA[kind];
+    // 小行星示範檔省略了用不到的欄位，補回空白讓欄位位置與 MPCORB.DAT 一致
+    const text=kind==='asteroids'?demo.text.split('\n').map(l=>l.slice(0,103)+' '.repeat(63)+l.slice(103).padEnd(28)).join('\n'):demo.text;
+    await loadOrbitFile(new Blob([text]),{kind,date:demo.date,total:demo.total,classTotals:demo.classTotals});
+}
+function updateDemoNote(){
+    const note=document.getElementById('demoNote'),demo=asteroidData?.demo;
+    note.classList.toggle('hidden',!demo);
+    if(demo)note.textContent=T(`demo_note_${demo.kind}`).replace('{n}',asteroidData.a.length.toLocaleString()).replace('{t}',demo.total.toLocaleString()).replace('{d}',demo.date);
+}
+
+async function loadOrbitFile(file,demo=null){
+    if(!file||isLoadingFile)return;
+    isLoadingFile=true;
+    const overlay=document.getElementById('loadingOverlay'),progress=document.getElementById('progressText'),status=document.getElementById('dataStatus');
+    const showProgress=(ratio,count)=>{progress.textContent=T('loading_percent').replace('{p}',Math.floor(ratio*100)).replace('{n}',count.toLocaleString());};
+    showProgress(0,0);
+    overlay.style.display='flex';
+    try{
+        const data=await parseOrbitFile(file,showProgress);
+        if(!data.a.length){status.innerText=T('parse_fail');return;}
+        progress.textContent=T('loading_draw');
+        await new Promise(resolve=>setTimeout(resolve,30));
+        data.demo=demo;
+        // 示範資料只是挑選的一部分，清單仍顯示完整資料中的真實總數
+        data.realCounts=demo?.classTotals?CLASS_LIST.map(c=>demo.classTotals[c.labelEn]||0):data.classCounts;
+        asteroidData=data;
+        hiddenClasses.clear();
+        buildClassFilter();
+        updateDemoNote();
+        performSearch();
+    }catch(err){
+        console.error(err);
+        status.innerText=T('load_error');
+    }finally{
+        overlay.style.display='none';
+        isLoadingFile=false;
+    }
+}
+
+document.getElementById('fileInput').addEventListener('change',function(e){
+    const file=e.target.files[0];
+    e.target.value='';
+    loadOrbitFile(file);
+});
+
+// ── 拖曳上傳 ──────────────────────────────────────────────
+(function(){
+    let dragCounter=0;
+
+    document.addEventListener('dragenter',function(e){
+        if(!e.dataTransfer.types.includes('Files'))return;
+        e.preventDefault();
+        if(++dragCounter===1){
+            document.getElementById('dragOverlay').classList.add('active');
+            document.body.classList.add('drag-active');
+        }
+    });
+    document.addEventListener('dragover',function(e){
+        if(!e.dataTransfer.types.includes('Files'))return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect='copy';
+    });
+    document.addEventListener('dragleave',function(){
+        if(--dragCounter<=0){
+            dragCounter=0;
+            document.getElementById('dragOverlay').classList.remove('active');
+            document.body.classList.remove('drag-active');
+        }
+    });
+    document.addEventListener('drop',function(e){
+        e.preventDefault();
+        dragCounter=0;
+        document.getElementById('dragOverlay').classList.remove('active');
+        document.body.classList.remove('drag-active');
+        loadOrbitFile(e.dataTransfer.files[0]);
+    });
+})();
+
+// ── 版面：主圖隨可用空間調整，分隔線可拖曳 ──
+(function(){
+    const section=document.getElementById('chartSection'),chart=document.getElementById('chart'),splitter=document.getElementById('orbitSplitter');
+    new ResizeObserver(()=>section.classList.toggle('stacked',section.clientWidth<1000)).observe(section);
+    new ResizeObserver(()=>{if(chart._fullLayout)Plotly.Plots.resize(chart).then(refreshGuideLabels);}).observe(chart);
+    splitter.addEventListener('pointerdown',e=>{splitter.setPointerCapture(e.pointerId);e.preventDefault();});
+    splitter.addEventListener('pointermove',e=>{
+        if(!splitter.hasPointerCapture(e.pointerId))return;
+        const r=section.getBoundingClientRect(),ratio=section.classList.contains('stacked')?(r.bottom-e.clientY)/r.height:(r.right-e.clientX)/r.width;
+        section.style.setProperty('--orbit-size',`${(Math.min(0.75,Math.max(0.25,ratio))*100).toFixed(1)}%`);
+    });
+})();
+
+window.onload=()=>{applyI18n(window.currentLang);resetColorRange();updateColorControls();syncMaxDisplayPoints('number');handleAxisChange();loadDemo('asteroids');};
+</script>
+
+</body>
+</html>

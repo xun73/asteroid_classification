@@ -1,0 +1,11 @@
+# 超過 GitHub 單檔 100 MB 上限，請自行從 MPC 下載
+MPCORB.DAT
+
+# 其他原始資料，網頁不需要
+NEA.txt
+PHA.txt
+AllCometEls.txt
+CometEls.txt
+
+# 舊版備份
+*_old*
